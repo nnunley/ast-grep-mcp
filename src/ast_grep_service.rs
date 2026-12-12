@@ -599,8 +599,7 @@ impl ServerHandler for AstGrepService {
                 .build(),
         )
         .with_server_info(Implementation::new("ast-grep-mcp", env!("CARGO_PKG_VERSION")))
-        .with_instructions("ast-grep searches and rewrites code by syntax tree instead of text. Use it in place of text search when the match depends on code structure: every call to a function whatever its arguments, a declaration form, an API usage to migrate across files.\n\nPatterns are code with holes. $NAME matches exactly one node; $$$NAME matches zero or more (arguments, parameters, statements). Examples: console.log($$$ARGS) and function $NAME($$$PARAMS) { $$$BODY }. A pattern must parse as one syntax node in the target language. For a fragment that does not parse alone (a method, an object property), put it inside enough surrounding code to parse and pass the node kind to match as selector. Code inside a macro call (Rust assert_eq!, vec!) is matched only by a pattern that includes the macro call.\n\nfile_search and file_replace work on files; path_pattern is a file, a directory or a glob relative to the project root. file_replace and rule_replace only preview by default: the result links a diff resource per file and gives a preview_id, and calling again with just that preview_id applies exactly the preview you read (dry_run: false rewrites without one). max_results limits files per call; pass the returned next_cursor as cursor to continue. search and replace run on a code string you pass in, for trying a pattern on a sample. When a pattern matches nothing, generate_ast shows how the target code parses. rule_search and rule_replace take an ast-grep YAML rule for conditions one pattern cannot express (kind, regex, inside, has, not, any, all); check a rule with validate_rule first.
-")
+        .with_instructions("ast-grep searches and rewrites code by syntax tree instead of text. Use it in place of text search when the match depends on code structure: every call to a function whatever its arguments, a declaration form, an API usage to migrate across files.\n\nPatterns are code with holes. $NAME matches exactly one node; $$$NAME matches zero or more (arguments, parameters, statements). Examples: console.log($$$ARGS) and function $NAME($$$PARAMS) { $$$BODY }. A pattern must parse as one syntax node in the target language. For a fragment that does not parse alone (a method, an object property), put it inside enough surrounding code to parse and pass the node kind to match as selector. Code inside a macro call (Rust assert_eq!, vec!) matches only a pattern that includes the macro call.\n\nfile_search and file_replace work on files; path_pattern is a file, a directory or a glob relative to the project root. max_results limits files per call; pass the returned next_cursor as cursor to continue. file_replace and rule_replace preview by default and write nothing: the result links a diff resource per file and gives a preview_id. Call again with just that preview_id to apply exactly the preview you read; dry_run: false rewrites without a preview.\n\nsearch and replace run on a code string you pass in, to try a pattern on a sample. When a pattern matches nothing, generate_ast shows how the target code parses.\n\nrule_search and rule_replace take an ast-grep YAML rule for conditions one pattern cannot express (kind, regex, inside, has, not, any, all). Check a rule with validate_rule first.\n")
     }
 
     async fn list_resources(
@@ -680,46 +679,48 @@ impl ServerHandler for AstGrepService {
         Ok(ListPromptsResult::with_all_items(vec![
             Prompt::new(
                 "pattern_help",
-                Some("Get help with AST pattern matching for a specific use case"),
+                Some("Get help writing an AST pattern for a specific use case"),
                 Some(vec![
                     PromptArgument::new("use_case")
                         .with_description(
-                            "What you want to achieve (e.g., 'find all console.log statements')",
+                            "What you want to achieve, such as 'find all console.log statements'",
                         )
                         .with_required(true),
                     PromptArgument::new("language")
-                        .with_description("Programming language (javascript, python, rust, etc.)")
+                        .with_description("Language of the code (javascript, python, rust, ...)")
                         .with_required(true),
                     PromptArgument::new("complexity")
-                        .with_description("beginner, intermediate, or advanced")
+                        .with_description(
+                            "beginner, intermediate or advanced (default: intermediate)",
+                        )
                         .with_required(false),
                 ]),
             ),
             Prompt::new(
                 "pattern_debug",
-                Some("Debug why an AST pattern isn't matching as expected"),
+                Some("Find out why an AST pattern does not match the code you expect"),
                 Some(vec![
                     PromptArgument::new("pattern")
-                        .with_description("The AST pattern that isn't working")
+                        .with_description("The pattern that fails to match")
                         .with_required(true),
                     PromptArgument::new("test_code")
                         .with_description("Code you expected the pattern to match")
                         .with_required(true),
                     PromptArgument::new("language")
-                        .with_description("Programming language")
+                        .with_description("Language of the code")
                         .with_required(true),
                 ]),
             ),
             Prompt::new(
                 "pattern_optimize",
-                Some("Get suggestions for optimizing an AST pattern"),
+                Some("Get suggestions to optimize an AST pattern"),
                 Some(vec![
                     PromptArgument::new("pattern")
-                        .with_description("The AST pattern to optimize")
+                        .with_description("The pattern to optimize")
                         .with_required(true),
                     PromptArgument::new("goal")
                         .with_description(
-                            "What you want to improve (performance, readability, flexibility)",
+                            "What to improve: performance, readability or flexibility",
                         )
                         .with_required(false),
                 ]),
@@ -737,7 +738,9 @@ impl ServerHandler for AstGrepService {
             "pattern_debug" => self.get_pattern_debug_prompt(request.arguments),
             "pattern_optimize" => self.get_pattern_optimize_prompt(request.arguments),
             _ => Err(ErrorData::invalid_params(
-                std::borrow::Cow::Borrowed("Unknown prompt name"),
+                std::borrow::Cow::Borrowed(
+                    "Unknown prompt name. Use pattern_help, pattern_debug or pattern_optimize",
+                ),
                 None,
             )),
         }
@@ -810,15 +813,15 @@ impl AstGrepService {
 
         // Use the learning system to generate helpful content
         let prompt_content = format!(
-            "I'll help you create an AST pattern for: {use_case}\n\n\
+            "AST pattern for: {use_case}\n\n\
              Language: {language}\n\
-             Complexity Level: {complexity}\n\n\
-             Here are some pattern examples and guidance:\n\n\
-             1. Basic pattern structure:\n\
-             - Use exact text for literal matching\n\
-             - Use $VAR to capture single nodes\n\
-             - Use $$$ to capture multiple nodes (lists)\n\n\
-             2. Common patterns for {language}:\n"
+             Complexity: {complexity}\n\n\
+             Guidance and examples:\n\n\
+             1. Pattern structure:\n\
+             - Write exact text to match literally\n\
+             - Write $VAR to capture one node\n\
+             - Write $$$ to capture several nodes (a list)\n\n\
+             2. Common {language} patterns:\n"
         );
 
         // Add language-specific examples
@@ -842,19 +845,19 @@ impl AstGrepService {
                  - Impl blocks: `impl $TRAIT for $TYPE { $$$ }`"
             }
             _ => {
-                "- Function/method patterns vary by language\n\
-                 - Check the AST structure with generate_ast tool\n\
-                 - Start simple and add complexity gradually"
+                "- Function and method patterns vary by language\n\
+                 - Inspect the syntax tree with the generate_ast tool\n\
+                 - Start simple, then add complexity gradually"
             }
         };
 
         let full_prompt = format!(
             "{prompt_content}{examples}\n\n\
              3. Next steps:\n\
-             - Use the `validate_pattern` tool to test your pattern\n\
-             - Use `explore_patterns` to see more examples\n\
-             - Use `generate_ast` to understand the AST structure\n\n\
-             Based on your use case '{use_case}', here's a suggested starting pattern:\n"
+             - Test your pattern with the `validate_pattern` tool\n\
+             - See more examples with `explore_patterns`\n\
+             - Inspect the syntax tree with `generate_ast`\n\n\
+             Suggested starting pattern for '{use_case}':\n"
         );
 
         // Generate a suggested pattern based on the use case
@@ -925,11 +928,11 @@ impl AstGrepService {
                     result.analysis.complexity_score,
                     result.analysis.metavar_usage.len(),
                     if result.is_valid {
-                        "✅ Pattern matches successfully!\n\nTry these experiments:\n".to_string()
+                        "✅ The pattern matches.\n\nTry these experiments:\n".to_string()
                             + &result.suggested_experiments.join("\n- ")
                     } else {
                         format!(
-                            "❌ Pattern doesn't match. Issues:\n{}\n\nSuggestions:\n{}",
+                            "❌ The pattern does not match. Issues:\n{}\n\nSuggestions:\n{}",
                             result.analysis.potential_issues.join("\n- "),
                             result
                                 .learning_insights
@@ -978,31 +981,31 @@ impl AstGrepService {
         let suggestions = match goal {
             "performance" => {
                 "Performance Optimization:\n\
-                 - Use specific literals instead of generic metavariables where possible\n\
-                 - Avoid $$$ captures unless necessary (they're more expensive)\n\
-                 - Consider using selector constraints for better filtering\n\
+                 - Prefer specific literals to generic metavariables\n\
+                 - Use $$$ captures only when necessary; they cost more\n\
+                 - Consider selector constraints to filter better\n\
                  - Break complex patterns into simpler, targeted ones"
             }
             "readability" => {
                 "Readability Improvements:\n\
-                 - Use descriptive metavariable names ($FUNCTION_NAME vs $F)\n\
-                 - Break complex patterns into multiple simpler patterns\n\
-                 - Add comments explaining the pattern's purpose\n\
-                 - Consider using YAML rules for complex logic"
+                 - Name metavariables descriptively ($FUNCTION_NAME, not $F)\n\
+                 - Split complex patterns into several simpler ones\n\
+                 - Add comments that explain the pattern's purpose\n\
+                 - Consider YAML rules for complex logic"
             }
             "flexibility" => {
                 "Flexibility Enhancements:\n\
-                 - Replace literals with metavariables for more matches\n\
-                 - Use $$$ for capturing variable-length lists\n\
-                 - Consider optional elements with pattern alternatives\n\
-                 - Use context patterns for surrounding code flexibility"
+                 - Replace literals with metavariables to match more code\n\
+                 - Capture variable-length lists with $$$\n\
+                 - Consider pattern alternatives for optional elements\n\
+                 - Use context patterns to allow flexible surrounding code"
             }
             _ => {
                 "General Optimization Tips:\n\
-                 - Balance specificity with flexibility\n\
-                 - Use metavariables strategically\n\
-                 - Consider maintenance and future changes\n\
-                 - Test with diverse code samples"
+                 - Balance specificity and flexibility\n\
+                 - Place metavariables deliberately\n\
+                 - Weigh maintenance and future changes\n\
+                 - Test on diverse code samples"
             }
         };
 
@@ -1014,9 +1017,9 @@ impl AstGrepService {
                 "{optimize_content}{suggestions}\n\n\
                          Suggested Optimized Pattern:\n```\n{optimized_pattern}\n```\n\n\
                          Additional Tips:\n\
-                         - Use `validate_pattern` to test the optimized version\n\
-                         - Compare match results between original and optimized\n\
-                         - Consider the trade-offs for your specific use case"
+                         - Test the optimized version with `validate_pattern`\n\
+                         - Compare the match results of the original and optimized patterns\n\
+                         - Weigh the trade-offs for your use case"
             ),
         )])
         .with_description(format!("Optimization suggestions for: {pattern}")))

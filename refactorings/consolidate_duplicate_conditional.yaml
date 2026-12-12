@@ -4,7 +4,7 @@
 id: consolidate_duplicate_conditional
 name: Consolidate Duplicate Conditional Fragments
 category: simplifying_conditionals
-description: Move duplicate code outside of conditional branches to reduce code duplication and improve maintainability
+description: Move duplicate code out of conditional branches to reduce duplication and improve maintainability
 supported_languages: 
   - javascript
   - typescript

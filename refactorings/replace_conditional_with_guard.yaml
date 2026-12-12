@@ -4,7 +4,7 @@
 id: replace_conditional_with_guard
 name: Replace Conditional with Guard Clause
 category: simplifying_conditionals
-description: Replace nested conditionals with early returns or guard clauses to reduce nesting and improve readability
+description: Replace nested conditionals with guard clauses (early returns) to reduce nesting and improve readability
 supported_languages: 
   - javascript
   - typescript

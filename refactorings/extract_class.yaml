@@ -4,7 +4,7 @@
 id: extract_class
 name: Extract Class
 category: organizing_data
-description: Extract related methods and data into a new class to improve cohesion and reduce class complexity
+description: Extract related methods and data into a new class to improve cohesion and reduce complexity
 supported_languages: 
   - javascript
   - typescript

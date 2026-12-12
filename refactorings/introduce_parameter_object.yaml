@@ -4,7 +4,7 @@
 id: introduce_parameter_object
 name: Introduce Parameter Object
 category: organizing_data
-description: Replace multiple parameters with a single object parameter to reduce parameter coupling
+description: Replace several parameters with one object parameter to reduce parameter coupling
 supported_languages: 
   - javascript
   - typescript

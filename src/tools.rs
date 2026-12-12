@@ -18,27 +18,27 @@ impl ToolService {
         ListToolsResult::with_all_items(vec![
             tool(
                 "file_search",
-                "Find code in files by syntax structure rather than text. Use this instead of text search when the match depends on code shape: every call to a function whatever its arguments, a declaration form, a usage to migrate. The pattern is code with holes: $NAME matches exactly one node, $$$NAME matches zero or more (arguments, parameters, statements). Examples: 'console.log($$$ARGS)', 'function $NAME($$$PARAMS) { $$$BODY }'. A pattern must parse as one syntax node; if it does not, the error says how to wrap it and use selector. Code inside a macro call (Rust assert_eq!, vec!) is matched only by a pattern that includes the macro call. Returns matches per file with line and column positions and the captured variables.",
+                "Find code in files by syntax structure rather than text. Use it instead of text search when the match depends on code shape: every call to a function whatever its arguments, a declaration form, a usage to migrate. A pattern is code with holes: $NAME matches exactly one node, $$$NAME matches zero or more (arguments, parameters, statements). Examples: 'console.log($$$ARGS)', 'function $NAME($$$PARAMS) { $$$BODY }'. A pattern must parse as one syntax node; when it does not, the error says how to wrap it and use selector. Code inside a macro call (Rust assert_eq!, vec!) matches only a pattern that includes the macro call. Returns matches per file with captured variables and line and column positions, counted from 0.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
                         "path_pattern": { "type": "string", "description": "A file path, a directory (searched recursively), or a glob such as 'src/**/*.{ts,tsx}', relative to the project root" },
                         "pattern": { "type": "string", "description": "Code to match, with $NAME for one node and $$$NAME for zero or more nodes" },
                         "language": { "type": "string", "description": "Language of the target files (javascript, typescript, tsx, python, rust, go, java, ...; list_languages gives all names)" },
-                        "max_results": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20, "description": "Maximum number of files examined per call. When more remain, the result has a next_cursor to pass back as cursor" },
+                        "max_results": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20, "description": "Maximum files examined per call. When more remain, the result carries a next_cursor; pass it back as cursor" },
                         "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Skip files larger than this many bytes" },
                         "cursor": {
                             "type": "object",
-                            "description": "The next_cursor from the previous call, to continue where it stopped",
+                            "description": "The next_cursor from the previous call; continues where that call stopped",
                             "properties": {
                                 "last_file_path": { "type": "string" },
                                 "is_complete": { "type": "boolean" }
                             },
                             "required": ["last_file_path", "is_complete"]
                         },
-                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, including punctuation and comments; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed and also ignores identifier and literal text, comparing node kinds only. When rewriting, levels other than smart and cst can leave trailing punctuation from the match in place (an ast-grep limitation), so preview first" },
+                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, punctuation and comments included; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed but compares node kinds only, ignoring identifier and literal text. When rewriting, levels other than smart and cst can leave the match's trailing punctuation in place (an ast-grep limitation), so preview first" },
                         "selector": { "type": "string", "description": "Node kind to match inside the pattern, for code that does not parse alone. Example: pattern 'class A { foo() { $$$ } }' with selector 'method_definition' matches the method. generate_ast shows node kinds" },
-                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern when selector is set. Has no effect without selector" },
+                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern. Set it only together with selector; without selector the call fails" },
                         "context_before": { "type": "integer", "minimum": 0, "description": "Lines of source to include before each match" },
                         "context_after": { "type": "integer", "minimum": 0, "description": "Lines of source to include after each match" },
                         "context_lines": { "type": "integer", "minimum": 0, "description": "Lines of source to include before and after each match (like grep -C)" }
@@ -48,7 +48,7 @@ impl ToolService {
             ),
             tool(
                 "file_replace",
-                "Rewrite code in files by syntax structure. Variables captured in the pattern are reused in the replacement, for example pattern 'console.log($$$ARGS)' with replacement 'logger.debug($$$ARGS)'. By default this is a preview: nothing is written, the result links one diff resource per file and carries a preview_id; call again with only that preview_id to apply exactly what you reviewed. Without preview_id, path_pattern, pattern, replacement and language are required. dry_run defaults to true and must not be true with preview_id. Pattern rules are the same as file_search.",
+                "Rewrite code in files by syntax structure. The replacement can reuse variables the pattern captures: pattern 'console.log($$$ARGS)' with replacement 'logger.debug($$$ARGS)'. By default it previews: nothing is written, the result links one diff resource per file and carries a preview_id. To apply exactly what you reviewed, call again with only that preview_id. Without preview_id, path_pattern, pattern, replacement and language are required. dry_run defaults to true; with preview_id, omit it or set it to false. Pattern rules are the same as file_search.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -56,19 +56,19 @@ impl ToolService {
                         "pattern": { "type": "string", "description": "Code to match, with $NAME for one node and $$$NAME for zero or more nodes" },
                         "replacement": { "type": "string", "description": "Code to put in place of each match; may use the variables captured by pattern" },
                         "language": { "type": "string", "description": "Language of the target files" },
-                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, including punctuation and comments; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed and also ignores identifier and literal text, comparing node kinds only. When rewriting, levels other than smart and cst can leave trailing punctuation from the match in place (an ast-grep limitation), so preview first" },
+                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, punctuation and comments included; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed but compares node kinds only, ignoring identifier and literal text. When rewriting, levels other than smart and cst can leave the match's trailing punctuation in place (an ast-grep limitation), so preview first" },
                         "selector": { "type": "string", "description": "Node kind to match inside the pattern, for code that does not parse alone. generate_ast shows node kinds" },
-                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern when selector is set. Has no effect without selector" },
-                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum number of files processed per call. When more remain, the result has a next_cursor to pass back as cursor" },
+                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern. Set it only together with selector; without selector the call fails" },
+                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum files processed per call. When more remain, the result carries a next_cursor; pass it back as cursor" },
                         "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Skip files larger than this many bytes" },
-                        "dry_run": { "type": "boolean", "default": true, "description": "true (default) previews the changes and stores the preview; false writes them to the files. Must not be true together with preview_id" },
-                        "preview_id": { "type": "string", "description": "The preview_id from an earlier dry run. Applies exactly that stored preview, and fails if any file changed since. Pass it alone; do not combine it with other fields" },
-                        "summary_only": { "type": "boolean", "default": false, "description": "Return change counts per file instead of every diff; use for large rewrites" },
-                        "include_samples": { "type": "boolean", "default": false, "description": "With summary_only, include the first few changes per file" },
-                        "max_samples": { "type": "integer", "default": 3, "minimum": 1, "maximum": 20, "description": "Number of sample changes per file when include_samples is set" },
+                        "dry_run": { "type": "boolean", "default": true, "description": "true (default) stores a preview and writes nothing; false writes the changes to the files. With preview_id, omit it or set it to false" },
+                        "preview_id": { "type": "string", "description": "The preview_id from an earlier dry run. Applies exactly that stored preview; fails if any file has changed since. Pass it alone" },
+                        "summary_only": { "type": "boolean", "default": false, "description": "Return change counts per file instead of every diff; use it for large rewrites" },
+                        "include_samples": { "type": "boolean", "default": false, "description": "With summary_only, also return the first few changes per file" },
+                        "max_samples": { "type": "integer", "default": 3, "minimum": 1, "maximum": 20, "description": "Sample changes per file when include_samples is set" },
                         "cursor": {
                             "type": "object",
-                            "description": "The next_cursor from the previous call, to continue where it stopped",
+                            "description": "The next_cursor from the previous call; continues where that call stopped",
                             "properties": {
                                 "last_file_path": { "type": "string" },
                                 "is_complete": { "type": "boolean" }
@@ -81,16 +81,16 @@ impl ToolService {
             ),
             tool(
                 "search",
-                "Run a pattern against a code string you pass in, without touching files. Use it to try a pattern on a small sample before file_search. Pattern rules are the same as file_search.",
+                "Match a pattern against a code string you pass in; no file is read. Use it to try a pattern on a small sample before file_search. Pattern rules are the same as file_search.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
                         "code": { "type": "string", "description": "Source code to search in" },
                         "pattern": { "type": "string", "description": "Code to match, with $NAME for one node and $$$NAME for zero or more nodes" },
                         "language": { "type": "string", "description": "Language of the code (javascript, typescript, tsx, python, rust, go, java, ...)" },
-                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, including punctuation and comments; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed and also ignores identifier and literal text, comparing node kinds only. When rewriting, levels other than smart and cst can leave trailing punctuation from the match in place (an ast-grep limitation), so preview first" },
+                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, punctuation and comments included; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed but compares node kinds only, ignoring identifier and literal text. When rewriting, levels other than smart and cst can leave the match's trailing punctuation in place (an ast-grep limitation), so preview first" },
                         "selector": { "type": "string", "description": "Node kind to match inside the pattern, for code that does not parse alone. generate_ast shows node kinds" },
-                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern when selector is set. Has no effect without selector" },
+                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern. Set it only together with selector; without selector the call fails" },
                         "context_before": { "type": "integer", "minimum": 0, "description": "Lines of source to include before each match" },
                         "context_after": { "type": "integer", "minimum": 0, "description": "Lines of source to include after each match" },
                         "context_lines": { "type": "integer", "minimum": 0, "description": "Lines of source to include before and after each match (like grep -C)" }
@@ -100,7 +100,7 @@ impl ToolService {
             ),
             tool(
                 "replace",
-                "Apply a pattern and replacement to a code string you pass in and return the rewritten code, without touching files. Use it to try a rewrite on a small sample before file_replace.",
+                "Rewrite a code string you pass in with a pattern and replacement, and return the new code; no file is touched. Use it to try a rewrite on a small sample before file_replace.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -108,9 +108,9 @@ impl ToolService {
                         "pattern": { "type": "string", "description": "Code to match, with $NAME for one node and $$$NAME for zero or more nodes" },
                         "replacement": { "type": "string", "description": "Code to put in place of each match; may use the variables captured by pattern" },
                         "language": { "type": "string", "description": "Language of the code" },
-                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, including punctuation and comments; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed and also ignores identifier and literal text, comparing node kinds only. When rewriting, levels other than smart and cst can leave trailing punctuation from the match in place (an ast-grep limitation), so preview first" },
+                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, punctuation and comments included; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed but compares node kinds only, ignoring identifier and literal text. When rewriting, levels other than smart and cst can leave the match's trailing punctuation in place (an ast-grep limitation), so preview first" },
                         "selector": { "type": "string", "description": "Node kind to match inside the pattern, for code that does not parse alone. generate_ast shows node kinds" },
-                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern when selector is set. Has no effect without selector" }
+                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern. Set it only together with selector; without selector the call fails" }
                     },
                     "required": ["code", "pattern", "replacement", "language"]
                 }),
@@ -126,12 +126,13 @@ impl ToolService {
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "rule_config": { "type": "string", "description": "YAML rule configuration with id, language, rule (pattern/kind/regex), and optional constraints" },
+                        "rule_config": { "type": "string", "description": "YAML rule with id, language, rule (pattern, kind or regex) and optional constraints" },
                         "path_pattern": { "type": "string", "description": "A file path, a directory, or a glob relative to the project root. Omit to search every file under the project root" },
-                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum number of files processed per call" },
-                        "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824 },
+                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum files processed per call. When more remain, the result carries a next_cursor; pass it back as cursor" },
+                        "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Skip files larger than this many bytes" },
                         "cursor": {
                             "type": "object",
+                            "description": "The next_cursor from the previous call; continues where that call stopped",
                             "properties": {
                                 "last_file_path": { "type": "string" },
                                 "is_complete": { "type": "boolean" }
@@ -144,19 +145,20 @@ impl ToolService {
             ),
             tool(
                 "rule_replace",
-                "Rewrite files with an ast-grep YAML rule that has a fix field. Use it when the match needs conditions a single pattern cannot express. The fix may use single-node variables ($NAME) captured by the rule, not $$$NAME. By default this is a preview: nothing is written, the result links one diff resource per file and carries a preview_id; call again with only that preview_id to apply exactly what you reviewed. Without preview_id, rule_config is required. dry_run defaults to true and must not be true with preview_id.",
+                "Rewrite files with an ast-grep YAML rule that has a fix field. Use it when the match needs conditions a single pattern cannot express. The fix can use the single-node variables ($NAME) the rule captures, but not $$$NAME. By default it previews: nothing is written, the result links one diff resource per file and carries a preview_id. To apply exactly what you reviewed, call again with only that preview_id. Without preview_id, rule_config is required. dry_run defaults to true; with preview_id, omit it or set it to false.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "rule_config": { "type": "string", "description": "YAML rule configuration with id, language, rule, and fix field for replacements" },
+                        "rule_config": { "type": "string", "description": "YAML rule with id, language, rule and a fix field" },
                         "path_pattern": { "type": "string", "description": "A file path, a directory, or a glob relative to the project root. Omit to process every file under the project root" },
-                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum number of files processed per call" },
-                        "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824 },
-                        "dry_run": { "type": "boolean", "default": true, "description": "If true (default), only show preview and store it. If false, actually modify files. Must not be true together with preview_id" },
-                        "preview_id": { "type": "string", "description": "The preview_id from an earlier dry run. Applies exactly that stored preview, and fails if any file changed since. Pass it alone; do not combine it with other fields" },
-                        "summary_only": { "type": "boolean", "default": false, "description": "If true, only return summary statistics" },
+                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum files processed per call. When more remain, the result carries a next_cursor; pass it back as cursor" },
+                        "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Skip files larger than this many bytes" },
+                        "dry_run": { "type": "boolean", "default": true, "description": "true (default) stores a preview and writes nothing; false writes the changes to the files. With preview_id, omit it or set it to false" },
+                        "preview_id": { "type": "string", "description": "The preview_id from an earlier dry run. Applies exactly that stored preview; fails if any file has changed since. Pass it alone" },
+                        "summary_only": { "type": "boolean", "default": false, "description": "Return summary statistics instead of every diff" },
                         "cursor": {
                             "type": "object",
+                            "description": "The next_cursor from the previous call; continues where that call stopped",
                             "properties": {
                                 "last_file_path": { "type": "string" },
                                 "is_complete": { "type": "boolean" }
@@ -173,20 +175,20 @@ impl ToolService {
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "rule_config": { "type": "string", "description": "YAML rule configuration to validate (must include id, language, and rule fields)" },
-                        "test_code": { "type": "string", "description": "Optional code sample to test the rule against" }
+                        "rule_config": { "type": "string", "description": "YAML rule to validate; it needs id, language and rule fields" },
+                        "test_code": { "type": "string", "description": "Code to test the rule against (optional)" }
                     },
                     "required": ["rule_config"]
                 }),
             ),
             tool(
                 "create_rule",
-                "Save an ast-grep YAML rule under its id so it can be reused later with get_rule.",
+                "Save an ast-grep YAML rule under its id, for later reuse with get_rule.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "rule_config": { "type": "string", "description": "Complete YAML rule configuration with id, language, rule, and optional fix/constraints" },
-                        "overwrite": { "type": "boolean", "default": false, "description": "Whether to overwrite existing rule with same ID" }
+                        "rule_config": { "type": "string", "description": "Complete YAML rule with id, language, rule and optional fix and constraints" },
+                        "overwrite": { "type": "boolean", "default": false, "description": "true replaces an existing rule with the same id; false (default) fails when that id exists" }
                     },
                     "required": ["rule_config"]
                 }),
@@ -197,8 +199,8 @@ impl ToolService {
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "language": { "type": "string", "description": "Filter rules by programming language" },
-                        "severity": { "type": "string", "description": "Filter rules by severity level (info, warning, error)" }
+                        "language": { "type": "string", "description": "Return only rules in this language" },
+                        "severity": { "type": "string", "description": "Return only rules of this severity (info, warning, error)" }
                     }
                 }),
             ),
@@ -208,7 +210,7 @@ impl ToolService {
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "rule_id": { "type": "string", "description": "ID of the rule to retrieve" }
+                        "rule_id": { "type": "string", "description": "Id of the rule to return" }
                     },
                     "required": ["rule_id"]
                 }),
@@ -219,33 +221,33 @@ impl ToolService {
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "rule_id": { "type": "string", "description": "ID of the rule to delete" }
+                        "rule_id": { "type": "string", "description": "Id of the rule to delete" }
                     },
                     "required": ["rule_id"]
                 }),
             ),
             tool(
                 "generate_ast",
-                "Show how a piece of code parses: the syntax tree and its node kinds. Use it when a pattern does not match, to see the real structure of the target code, and to find the node kind for a selector or a kind rule.",
+                "Show how code parses: its syntax tree and node kinds. Use it when a pattern does not match, to see the target code's real structure, and to find the node kind for a selector or a kind rule.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "code": { "type": "string", "description": "Source code to parse and generate AST for" },
-                        "language": { "type": "string", "description": "Programming language for correct AST generation" }
+                        "code": { "type": "string", "description": "Source code to parse" },
+                        "language": { "type": "string", "description": "Language of the code" }
                     },
                     "required": ["code", "language"]
                 }),
             ),
             tool(
                 "validate_pattern",
-                "Check that a pattern parses and, when test_code is given, whether it matches there. Returns hints for fixing a pattern that does not match.",
+                "Check that a pattern parses and, when test_code is given, whether it matches there. Returns hints for fixing a pattern that fails to match.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "pattern": { "type": "string", "description": "AST pattern to validate (e.g., 'console.log($VAR)')" },
-                        "language": { "type": "string", "description": "Programming language for pattern validation" },
-                        "test_code": { "type": "string", "description": "Optional code sample to test the pattern against" },
-                        "context": { "type": "string", "description": "Optional context or intended use case for the pattern" }
+                        "pattern": { "type": "string", "description": "Pattern to validate, such as 'console.log($VAR)'" },
+                        "language": { "type": "string", "description": "Language of the pattern" },
+                        "test_code": { "type": "string", "description": "Code to test the pattern against (optional)" },
+                        "context": { "type": "string", "description": "What the pattern is for (optional)" }
                     },
                     "required": ["pattern", "language"]
                 }),
@@ -256,63 +258,63 @@ impl ToolService {
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "language": { "type": "string", "description": "Filter patterns by programming language (e.g., 'javascript', 'rust', 'python')" },
-                        "category": { "type": "string", "description": "Filter patterns by category (e.g., 'functions', 'variables', 'loops')" },
-                        "complexity": { "type": "string", "enum": ["beginner", "intermediate", "advanced"], "description": "Filter patterns by complexity level" },
-                        "search": { "type": "string", "description": "Search patterns by keyword in pattern text, description, or tags" },
+                        "language": { "type": "string", "description": "Return only patterns in this language, such as 'javascript', 'rust' or 'python'" },
+                        "category": { "type": "string", "description": "Return only patterns in this category, such as 'functions', 'variables' or 'loops'" },
+                        "complexity": { "type": "string", "enum": ["beginner", "intermediate", "advanced"], "description": "Return only patterns of this complexity" },
+                        "search": { "type": "string", "description": "Keyword to look for in pattern text, description and tags" },
                         "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20, "description": "Maximum number of patterns to return" }
                     }
                 }),
             ),
             tool(
                 "analyze_refactoring",
-                "Analyze a code fragment as a candidate for extraction into a function: which outside variables it reads and writes, what it declares, its side effects, and a suggested signature. Changes nothing.",
+                "Analyze a code fragment as a candidate for extraction into a function. Reports the outside variables it reads and writes, what it declares, its side effects, and a suggested signature. Changes nothing.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "fragment": { "type": "string", "description": "Code fragment to analyze for extraction (the code you want to extract into a function)" },
-                        "context": { "type": "string", "description": "Full context code containing the fragment (the complete function/method/class where the fragment appears)" },
-                        "language": { "type": "string", "description": "Programming language (javascript, typescript, python, rust, java, go, etc.)" }
+                        "fragment": { "type": "string", "description": "The code to extract into a function" },
+                        "context": { "type": "string", "description": "The complete function, method or class that contains the fragment" },
+                        "language": { "type": "string", "description": "Language of the code (javascript, typescript, python, rust, java, go, ...)" }
                     },
                     "required": ["fragment", "context", "language"]
                 }),
             ),
             tool(
                 "extract_function",
-                "Extract a code fragment into a new function: returns the new function and the call that replaces the fragment, based on the same analysis as analyze_refactoring.",
+                "Extract a code fragment into a new function. Returns the new function and the call that replaces the fragment, using the same analysis as analyze_refactoring.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "fragment": { "type": "string", "description": "Code fragment to extract into a function (the code you want to extract)" },
-                        "context": { "type": "string", "description": "Full context code containing the fragment (complete function/method/class where fragment appears)" },
-                        "language": { "type": "string", "description": "Programming language (javascript, typescript, python, rust, java, go, etc.)" },
+                        "fragment": { "type": "string", "description": "The code to extract into a function" },
+                        "context": { "type": "string", "description": "The complete function, method or class that contains the fragment" },
+                        "language": { "type": "string", "description": "Language of the code (javascript, typescript, python, rust, java, go, ...)" },
                         "function_name": { "type": "string", "description": "Name for the extracted function" },
-                        "dry_run": { "type": "boolean", "default": true, "description": "Whether to preview changes only (default: true)" },
-                        "path_pattern": { "type": "string", "description": "Path pattern for file operations (optional, for future file-based operations)" }
+                        "dry_run": { "type": "boolean", "default": true, "description": "true (default) previews the change only" },
+                        "path_pattern": { "type": "string", "description": "Optional; reserved for future file-based operations" }
                     },
                     "required": ["fragment", "context", "language", "function_name"]
                 }),
             ),
             tool(
                 "refactor",
-                "Apply a refactoring from the catalog (list_refactorings shows the ids) to files matched by path_pattern. Previews by default. The match is a single expression or statement; to extract several statements use extract_function.",
+                "Apply a catalog refactoring (list_refactorings shows the ids) to the files matched by path_pattern. Previews by default. A match is a single expression or statement; to extract several statements, use extract_function.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "refactoring_id": { "type": "string", "description": "ID of the refactoring to apply (e.g., 'extract_method', 'rename_symbol', 'extract_variable')" },
-                        "pattern_example": { "type": "string", "description": "Optional: override the default pattern with a specific code example to match" },
+                        "refactoring_id": { "type": "string", "description": "Id of the refactoring to apply, such as 'extract_method', 'rename_symbol' or 'extract_variable'" },
+                        "pattern_example": { "type": "string", "description": "A code example to match in place of the refactoring's default pattern (optional)" },
                         "options": {
                             "type": "object",
                             "properties": {
-                                "function_name": { "type": "string", "description": "Name for extracted function/method (required for extract_method)" },
-                                "variable_name": { "type": "string", "description": "Name for extracted variable (required for extract_variable)" },
-                                "class_name": { "type": "string", "description": "Name for extracted class (required for extract_class)" },
-                                "new_name": { "type": "string", "description": "New name for symbol (required for rename_symbol)" },
-                                "scope": { "type": "string", "enum": ["file", "directory", "project"], "default": "file", "description": "Scope of refactoring operation" },
-                                "preview": { "type": "boolean", "default": true, "description": "Preview changes without applying them" },
-                                "max_matches": { "type": "integer", "default": 1000, "description": "Maximum number of matches to process" },
-                                "path_pattern": { "type": "string", "description": "Glob pattern for files to refactor (e.g., 'src/**/*.js')" },
-                                "language": { "type": "string", "description": "Programming language (required)" }
+                                "function_name": { "type": "string", "description": "Name for the extracted function or method; required for extract_method" },
+                                "variable_name": { "type": "string", "description": "Name for the extracted variable; required for extract_variable" },
+                                "class_name": { "type": "string", "description": "Name for the extracted class; required for extract_class" },
+                                "new_name": { "type": "string", "description": "New name for the symbol; required for rename_symbol" },
+                                "scope": { "type": "string", "enum": ["file", "directory", "project"], "default": "file", "description": "How far the refactoring reaches" },
+                                "preview": { "type": "boolean", "default": true, "description": "true (default) previews the changes without applying them" },
+                                "max_matches": { "type": "integer", "default": 1000, "description": "Maximum matches to process" },
+                                "path_pattern": { "type": "string", "description": "Glob for the files to refactor, such as 'src/**/*.js'" },
+                                "language": { "type": "string", "description": "Language of the files; required" }
                             }
                         }
                     },
@@ -325,10 +327,10 @@ impl ToolService {
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "refactoring_id": { "type": "string", "description": "ID of the refactoring to validate" },
+                        "refactoring_id": { "type": "string", "description": "Id of the refactoring to validate" },
                         "test_code": { "type": "string", "description": "Sample code to test the refactoring pattern against" },
-                        "language": { "type": "string", "description": "Programming language of the test code" },
-                        "custom_pattern": { "type": "string", "description": "Optional: custom pattern to test instead of the default" }
+                        "language": { "type": "string", "description": "Language of the test code" },
+                        "custom_pattern": { "type": "string", "description": "A pattern to test in place of the refactoring's default (optional)" }
                     },
                     "required": ["refactoring_id", "test_code", "language"]
                 }),
@@ -339,8 +341,8 @@ impl ToolService {
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "language": { "type": "string", "description": "Filter refactorings by programming language" },
-                        "category": { "type": "string", "description": "Filter by category (composing_methods, organizing_data, simplifying_conditionals, organizing_code)" }
+                        "language": { "type": "string", "description": "Return only refactorings that support this language" },
+                        "category": { "type": "string", "description": "Return only this category: composing_methods, organizing_data, simplifying_conditionals or organizing_code" }
                     }
                 }),
             ),
@@ -350,7 +352,7 @@ impl ToolService {
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "refactoring_id": { "type": "string", "description": "ID of the refactoring to get information about" }
+                        "refactoring_id": { "type": "string", "description": "Id of the refactoring to describe" }
                     },
                     "required": ["refactoring_id"]
                 }),

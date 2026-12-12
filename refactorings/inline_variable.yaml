@@ -4,7 +4,7 @@
 id: inline_variable
 name: Inline Variable
 category: composing_methods
-description: Replace variable references with its value
+description: Replace each reference to a variable with its value
 supported_languages: 
   - javascript
   - typescript
