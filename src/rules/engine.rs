@@ -3,7 +3,6 @@
 //! Parses a rule's YAML with ast-grep's own parser and runs it with ast-grep's own
 //! matcher and fixer, so every rule key ast-grep supports behaves as it does in the CLI.
 
-use super::evaluation::RuleEvaluator;
 use crate::errors::ServiceError;
 use crate::types::{ChangeResult, MatchResult};
 use ast_grep_config::{GlobalRules, RuleCollection, RuleConfig, Severity, from_yaml_string};
@@ -83,6 +82,16 @@ fn error_chain(error: &dyn Error) -> String {
         source = cause.source();
     }
     text
+}
+
+/// Runs parsed rules against source code.
+#[derive(Debug, Clone, Default)]
+pub struct RuleEvaluator;
+
+impl RuleEvaluator {
+    pub fn new() -> Self {
+        Self
+    }
 }
 
 impl RuleEvaluator {

@@ -1,43 +1,6 @@
 use crate::types::CursorParam;
 use serde::{Deserialize, Serialize};
 
-// Rule configuration types
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RuleConfig {
-    pub id: String,
-    pub message: Option<String>,
-    pub language: String,
-    pub severity: Option<String>,
-    pub rule: RuleObject,
-    pub fix: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RuleObject {
-    pub pattern: Option<PatternSpec>,
-    pub kind: Option<String>,
-    pub regex: Option<String>,
-    pub inside: Option<Box<RuleObject>>,
-    pub has: Option<Box<RuleObject>>,
-    pub follows: Option<Box<RuleObject>>,
-    pub precedes: Option<Box<RuleObject>>,
-    pub all: Option<Vec<RuleObject>>,
-    pub any: Option<Vec<RuleObject>>,
-    pub not: Option<Box<RuleObject>>,
-    pub matches: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum PatternSpec {
-    Simple(String),
-    Advanced {
-        context: String,
-        selector: Option<String>,
-        strictness: Option<String>,
-    },
-}
-
 // Rule operation parameters and results
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuleSearchParam {
@@ -165,20 +128,4 @@ fn default_true() -> bool {
 }
 fn default_false() -> bool {
     false
-}
-
-// Relational rule type for inside, has, follows, precedes
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RelationalRule {
-    pub pattern: Option<PatternSpec>,
-    pub kind: Option<String>,
-    pub regex: Option<String>,
-    pub inside: Option<Box<RelationalRule>>,
-    pub has: Option<Box<RelationalRule>>,
-    pub follows: Option<Box<RelationalRule>>,
-    pub precedes: Option<Box<RelationalRule>>,
-    pub all: Option<Vec<RelationalRule>>,
-    pub any: Option<Vec<RelationalRule>>,
-    pub not: Option<Box<RelationalRule>>,
-    pub matches: Option<String>,
 }
