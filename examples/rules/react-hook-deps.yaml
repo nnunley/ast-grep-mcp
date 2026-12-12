@@ -1,5 +1,5 @@
 id: react-hook-deps
-message: "useEffect with an empty dependency array uses values from its component"
+message: "useEffect references identifiers but has an empty dependency array; check whether it needs dependencies"
 severity: warning
 language: typescript
 rule:

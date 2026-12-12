@@ -92,9 +92,7 @@ impl RuleEvaluator {
     pub fn new() -> Self {
         Self
     }
-}
 
-impl RuleEvaluator {
     /// Every match of `rule` in `code`. Positions are 0-based; columns count characters.
     pub fn find_matches(&self, rule: &Rule, code: &str) -> Vec<MatchResult> {
         let root = rule.language.ast_grep(code);

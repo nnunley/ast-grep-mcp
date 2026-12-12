@@ -37,8 +37,6 @@ affecting what gets written to files.
   limit. Use `similar`'s timeout and `spawn_blocking`.
 - `resources/list` returns every file of every live preview in one response.
   Page it, or list one index resource per preview.
-- `rule_replace` counts nested matches that it then doesn't write, so its
-  change counts can be too high. The diff shows the truth.
 - `file_replace` and `rule_replace` each carry a copy of the size-budget loop.
   Fold it into `PreviewPage`.
 - `file_replace` ignores `summary_only` and never fills `file_results`.
@@ -75,6 +73,8 @@ From the rule engine move onto `ast-grep-config` (December 2026):
   ast-grep; the fix replaces the whole match.
 - **Deep files skipped silently**: the directory walk no longer stops at
   depth 10.
+- **`rule_replace` change counts**: they equal the edits written; nested
+  matches that are not written no longer count.
 
 Not planned: pattern performance profiling and progress reporting for batch
 operations. Nothing so far shows agents need them.
