@@ -270,19 +270,24 @@ impl ResponseFormatter {
 
         // Check if we're in summary mode (only summary_results populated)
         if !result.summary_results.is_empty() && result.file_results.is_empty() {
-            summary.push_str("\n📊 **Summary mode** - detailed changes not shown");
+            if result.preview_id.is_none() {
+                summary.push_str("\n📊 **Summary mode** - detailed changes not shown");
+            }
 
             // Show summary results
             for (i, summary_result) in result.summary_results.iter().take(5).enumerate() {
                 if summary_result.total_changes == 0 {
                     continue;
                 }
+                let changes = summary_result.total_changes;
+                let on_lines = match summary_result.lines_changed {
+                    0 => String::new(),
+                    lines => format!(" on {lines} lines"),
+                };
                 summary.push_str(&format!(
-                    "\n📄 **File {}**: `{}`\n   ✅ {} changes on {} lines\n",
+                    "\n📄 **File {}**: `{}`\n   ✅ {changes} changes{on_lines}\n",
                     i + 1,
                     summary_result.file_path,
-                    summary_result.total_changes,
-                    summary_result.lines_changed
                 ));
             }
 

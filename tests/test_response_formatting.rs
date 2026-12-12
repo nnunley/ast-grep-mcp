@@ -260,3 +260,35 @@ fn test_file_replace_summary_for_applied_preview() {
     assert!(summary.contains("Applied preview `abc123`."), "{summary}");
     assert!(!summary.contains("call again"), "{summary}");
 }
+
+fn summary_row(lines_changed: usize) -> FileSummaryResult {
+    FileSummaryResult {
+        file_path: "a.js".to_string(),
+        file_size_bytes: 10,
+        total_changes: 2,
+        lines_changed,
+        file_hash: "sha256:x".to_string(),
+        sample_changes: vec![],
+    }
+}
+
+#[test]
+fn test_file_replace_summary_with_preview_drops_summary_mode_line() {
+    let mut result = preview_result(true);
+    result.summary_results = vec![summary_row(0)];
+    let summary = ResponseFormatter::format_file_replace_result(&result);
+    assert!(!summary.contains("Summary mode"), "{summary}");
+    assert!(!summary.contains("on 0 lines"), "{summary}");
+    assert!(summary.contains("2 changes"), "{summary}");
+}
+
+#[test]
+fn test_file_replace_summary_without_preview_keeps_summary_mode_and_lines() {
+    let mut result = preview_result(true);
+    result.preview_id = None;
+    result.summary_results = vec![summary_row(3), summary_row(0)];
+    let summary = ResponseFormatter::format_file_replace_result(&result);
+    assert!(summary.contains("Summary mode"), "{summary}");
+    assert!(summary.contains("2 changes on 3 lines"), "{summary}");
+    assert!(!summary.contains("on 0 lines"), "{summary}");
+}
