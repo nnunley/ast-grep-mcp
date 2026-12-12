@@ -39,6 +39,8 @@ walkdir = "2.5.0"
 sha2 = "0.10"
 hex = "0.4"
 lru = "0.12"
+similar = "2"
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 tokio-test = "0.4"
