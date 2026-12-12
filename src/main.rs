@@ -446,6 +446,7 @@ async fn run_cli_command(command: Commands, config: ServiceConfig) -> Result<()>
                 dry_run: !apply,            // Invert apply flag
                 summary_only,
                 cursor: None,
+                preview_id: None,
             };
 
             let result = service.rule_replace(param).await?;

@@ -439,12 +439,16 @@ pub struct ChangeResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileReplaceParam {
     /// Glob pattern or direct file path to search
+    #[serde(default)]
     pub path_pattern: String,
     /// The ast-grep pattern to match
+    #[serde(default)]
     pub pattern: String,
     /// The replacement text (may include metavariables)
+    #[serde(default)]
     pub replacement: String,
     /// Programming language
+    #[serde(default)]
     pub language: String,
     /// Maximum number of changes to process (default: 10000)
     #[serde(default = "default_max_results_large")]
@@ -475,6 +479,9 @@ pub struct FileReplaceParam {
     /// Additional rule context (YAML)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context: Option<String>,
+    /// Id of a stored dry-run preview to apply; other fields are then ignored
+    #[serde(default)]
+    pub preview_id: Option<String>,
 }
 
 impl Default for FileReplaceParam {
@@ -494,6 +501,7 @@ impl Default for FileReplaceParam {
             strictness: None,
             selector: None,
             context: None,
+            preview_id: None,
         }
     }
 }

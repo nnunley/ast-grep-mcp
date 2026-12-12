@@ -201,6 +201,7 @@ rule:
         dry_run: true,
         summary_only: false,
         cursor: None,
+        preview_id: None,
     };
 
     let replace_result = service.rule_replace(rule_replace_param).await.unwrap();

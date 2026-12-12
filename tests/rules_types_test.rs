@@ -518,6 +518,7 @@ fn test_rule_replace_param_with_all_fields() {
         dry_run: false,
         summary_only: true,
         cursor: None,
+        preview_id: None,
     };
 
     let json = serde_json::to_string(&param).unwrap();

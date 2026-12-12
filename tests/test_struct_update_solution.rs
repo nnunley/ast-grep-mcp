@@ -153,6 +153,7 @@ let param = FileSearchParam {
         dry_run: true,
         summary_only: false,
         cursor: None,
+        preview_id: None,
     };
 
     // Note: This would require file-based operation

@@ -188,14 +188,34 @@ impl ToolRouter {
         Self::create_formatted_response(&result, summary)
     }
 
+    /// `dry_run` defaults to true, so only an explicit `"dry_run": true` next to a
+    /// `preview_id` is a contradiction the service cannot see.
+    fn reject_dry_run_apply(request: &CallToolRequestParams) -> Result<(), ErrorData> {
+        let Some(args) = &request.arguments else {
+            return Ok(());
+        };
+        if args.contains_key("preview_id")
+            && args.get("dry_run").and_then(|v| v.as_bool()) == Some(true)
+        {
+            return Err(ErrorData::invalid_params(
+                Cow::Borrowed(
+                    "preview_id applies a stored preview; omit dry_run or set it to false",
+                ),
+                None,
+            ));
+        }
+        Ok(())
+    }
+
     async fn handle_file_replace(
         service: &AstGrepService,
         request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: FileReplaceParam = Self::parse_params(&request)?;
+        Self::reject_dry_run_apply(&request)?;
 
         // Error handling for common LLM misuse patterns
-        if param.path_pattern.is_empty() {
+        if param.preview_id.is_none() && param.path_pattern.is_empty() {
             return Err(ErrorData::invalid_params(
                 Cow::Borrowed(
                     "The 'file_replace' tool requires the 'path_pattern' parameter. If you intend to replace a code snippet, please use the 'replace' tool and provide a 'code' parameter.",
@@ -235,6 +255,13 @@ impl ToolRouter {
         request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: RuleReplaceParam = Self::parse_params(&request)?;
+        Self::reject_dry_run_apply(&request)?;
+        if param.preview_id.is_none() && param.rule_config.is_empty() {
+            return Err(ErrorData::invalid_params(
+                Cow::Borrowed("rule_replace requires rule_config unless preview_id is given"),
+                None,
+            ));
+        }
         let result = service.rule_replace(param).await.map_err(ErrorData::from)?;
         let summary = ResponseFormatter::format_file_replace_result(&result);
         Self::create_formatted_response(&result, summary)

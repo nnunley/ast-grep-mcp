@@ -102,6 +102,7 @@ async fn test_rule_replace_samples_substitute_variables() {
             dry_run: true,
             summary_only: false,
             cursor: None,
+            preview_id: None,
         })
         .await
         .unwrap();
@@ -169,4 +170,270 @@ async fn test_file_over_budget_is_skipped() {
         .unwrap();
     assert_eq!(preview.files.len(), 1);
     assert!(preview.files[0].path.ends_with("b.js"));
+}
+
+fn apply_param(id: &str) -> FileReplaceParam {
+    serde_json::from_value(serde_json::json!({ "preview_id": id, "dry_run": false })).unwrap()
+}
+
+async fn preview_id(service: &AstGrepService) -> String {
+    service
+        .file_replace(replace_param())
+        .await
+        .unwrap()
+        .preview_id
+        .expect("preview id")
+}
+
+#[tokio::test]
+async fn test_apply_writes_exactly_the_preview() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    fs::write(&a, "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+
+    let result = service.file_replace(apply_param(&id)).await.unwrap();
+
+    assert_eq!(fs::read_to_string(&a).unwrap(), "logger.debug('a');\n");
+    assert!(service.previews().get(&id).is_none());
+    assert!(!result.dry_run);
+    assert_eq!(result.preview_id.as_deref(), Some(id.as_str()));
+    assert_eq!(result.files_with_changes, 1);
+    assert_eq!(result.total_changes, 1);
+    assert_eq!(result.summary_results.len(), 1);
+    assert!(result.summary_results[0].file_path.ends_with("a.js"));
+}
+
+#[tokio::test]
+async fn test_apply_refuses_after_external_edit() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    let b = dir.path().join("b.js");
+    fs::write(&a, "console.log('a');\n").unwrap();
+    fs::write(&b, "console.log('b');\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+    fs::write(&a, "changed\n").unwrap();
+
+    let err = service
+        .file_replace(apply_param(&id))
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        err.contains("a.js") && err.contains("dry run again"),
+        "{err}"
+    );
+    assert!(!err.contains("b.js"), "{err}");
+    assert_eq!(fs::read_to_string(&a).unwrap(), "changed\n");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "console.log('b');\n");
+    assert!(service.previews().get(&id).is_some());
+}
+
+#[tokio::test]
+async fn test_apply_refuses_when_file_was_deleted() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    fs::write(&a, "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+    fs::remove_file(&a).unwrap();
+
+    let err = service
+        .file_replace(apply_param(&id))
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        err.contains("a.js") && err.contains("dry run again"),
+        "{err}"
+    );
+    assert!(!a.exists());
+}
+
+#[tokio::test]
+async fn test_second_apply_of_same_id_fails() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.js"), "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+    service.file_replace(apply_param(&id)).await.unwrap();
+
+    let err = service
+        .file_replace(apply_param(&id))
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(err.contains("expired or never existed"), "{err}");
+}
+
+#[tokio::test]
+async fn test_two_previews_of_same_file() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.js"), "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let first = preview_id(&service).await;
+    let second = preview_id(&service).await;
+    service.file_replace(apply_param(&first)).await.unwrap();
+
+    let err = service
+        .file_replace(apply_param(&second))
+        .await
+        .unwrap_err()
+        .to_string();
+
+    assert!(
+        err.contains("a.js") && err.contains("dry run again"),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn test_preview_from_rule_replace_applies_via_file_replace() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    fs::write(&a, "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let rule =
+        "id: r\nlanguage: javascript\nrule:\n  pattern: console.log($A)\nfix: logger.debug($A)\n";
+    let result = service
+        .rule_replace(RuleReplaceParam {
+            rule_config: rule.to_string(),
+            path_pattern: Some("**/*.js".to_string()),
+            max_results: 100,
+            max_file_size: 50 * 1024 * 1024,
+            dry_run: true,
+            summary_only: false,
+            cursor: None,
+            preview_id: None,
+        })
+        .await
+        .unwrap();
+    let id = result.preview_id.expect("preview id");
+
+    service.file_replace(apply_param(&id)).await.unwrap();
+
+    assert_eq!(fs::read_to_string(&a).unwrap(), "logger.debug('a');\n");
+}
+
+#[tokio::test]
+async fn test_rule_replace_applies_a_preview_without_a_rule() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    fs::write(&a, "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+    let param: RuleReplaceParam =
+        serde_json::from_value(serde_json::json!({ "preview_id": id, "dry_run": false })).unwrap();
+
+    service.rule_replace(param).await.unwrap();
+
+    assert_eq!(fs::read_to_string(&a).unwrap(), "logger.debug('a');\n");
+}
+
+#[tokio::test]
+async fn test_apply_preserves_crlf_and_non_ascii() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    fs::write(&a, "let s = 'é';\r\nconsole.log(s);\r\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+
+    service.file_replace(apply_param(&id)).await.unwrap();
+
+    assert_eq!(
+        fs::read_to_string(&a).unwrap(),
+        "let s = 'é';\r\nlogger.debug(s);\r\n"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn test_failed_write_restores_and_keeps_preview() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    let b = dir.path().join("b.js");
+    fs::write(&a, "console.log('a');\n").unwrap();
+    fs::write(&b, "console.log('b');\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+    fs::set_permissions(&b, fs::Permissions::from_mode(0o444)).unwrap();
+
+    let outcome = service.file_replace(apply_param(&id)).await;
+    fs::set_permissions(&b, fs::Permissions::from_mode(0o644)).unwrap();
+
+    let err = outcome.unwrap_err().to_string();
+    assert!(err.contains("b.js"), "{err}");
+    assert_eq!(fs::read_to_string(&a).unwrap(), "console.log('a');\n");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "console.log('b');\n");
+    assert!(service.previews().get(&id).is_some());
+}
+
+async fn route(
+    service: &AstGrepService,
+    tool: &str,
+    args: serde_json::Value,
+) -> Result<rmcp::model::CallToolResult, rmcp::model::ErrorData> {
+    let request = rmcp::model::CallToolRequestParams::new(tool.to_string())
+        .with_arguments(args.as_object().unwrap().clone());
+    ast_grep_mcp::tool_router::ToolRouter::route_tool_call(service, request).await
+}
+
+#[tokio::test]
+async fn test_handlers_reject_preview_id_with_explicit_dry_run_true() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.js"), "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+
+    for tool in ["file_replace", "rule_replace"] {
+        let err = route(
+            &service,
+            tool,
+            serde_json::json!({ "preview_id": id, "dry_run": true }),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err.message.contains("omit dry_run"),
+            "{tool}: {}",
+            err.message
+        );
+    }
+    assert!(service.previews().get(&id).is_some());
+}
+
+#[tokio::test]
+async fn test_handlers_apply_with_only_preview_id() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    fs::write(&a, "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+
+    route(
+        &service,
+        "file_replace",
+        serde_json::json!({ "preview_id": id }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(fs::read_to_string(&a).unwrap(), "logger.debug('a');\n");
+}
+
+#[tokio::test]
+async fn test_rule_replace_handler_requires_rule_config_without_preview_id() {
+    let service = AstGrepService::new();
+
+    let err = route(&service, "rule_replace", serde_json::json!({}))
+        .await
+        .unwrap_err();
+
+    assert!(err.message.contains("rule_config"), "{}", err.message);
 }

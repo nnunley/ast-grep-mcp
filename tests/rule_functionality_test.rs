@@ -198,6 +198,7 @@ fix: "console.debug($ARG)"
         dry_run: true, // Dry run for testing
         summary_only: false,
         cursor: None,
+        preview_id: None,
     };
 
     let result = service.rule_replace(param).await.unwrap();

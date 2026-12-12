@@ -52,6 +52,7 @@ pub struct RuleSearchParam {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuleReplaceParam {
+    #[serde(default)]
     pub rule_config: String,
     pub path_pattern: Option<String>,
     #[serde(default = "default_max_results")]
@@ -63,6 +64,9 @@ pub struct RuleReplaceParam {
     #[serde(default = "default_false")]
     pub summary_only: bool,
     pub cursor: Option<CursorParam>,
+    /// Id of a stored dry-run preview to apply; other fields are then ignored
+    #[serde(default)]
+    pub preview_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,7 +1,7 @@
 use crate::config::ServiceConfig;
 use crate::errors::ServiceError;
 use crate::pattern::{MatchOptions, PatternMatcher};
-use crate::preview::{PAGE_BYTE_BUDGET, PreviewFile, PreviewStore, content_hash};
+use crate::preview::{PAGE_BYTE_BUDGET, PreviewFile, PreviewStore, content_hash, expired_message};
 use crate::rules::{RuleEvaluator, RuleReplaceParam, RuleSearchParam, parse_rule_config};
 use crate::search::SearchService;
 use crate::types::*;
@@ -130,10 +130,90 @@ impl ReplaceService {
         Ok(ReplaceResult { new_code, changes })
     }
 
+    /// Write a stored preview to disk, all or nothing.
+    ///
+    /// Refuses, writing nothing, when any file no longer matches the content the
+    /// preview was made from. If a write fails, files already written are restored.
+    /// The preview is removed only after every file was written.
+    pub async fn apply_preview(&self, id: &str) -> Result<FileReplaceResult, ServiceError> {
+        let preview = self
+            .previews
+            .get(id)
+            .ok_or_else(|| ServiceError::Internal(expired_message(id)))?;
+
+        let mut changed = Vec::new();
+        for file in &preview.files {
+            match tokio::fs::read_to_string(&file.path).await {
+                Ok(current) if content_hash(&current) == file.original_hash => {}
+                _ => changed.push(file.path.as_str()),
+            }
+        }
+        if !changed.is_empty() {
+            let files = changed.join(", ");
+            return Err(ServiceError::Internal(format!(
+                "Nothing was written. These files changed or are missing since the preview: {files}. Run the dry run again to get a new preview."
+            )));
+        }
+
+        for (written, file) in preview.files.iter().enumerate() {
+            let Err(error) = tokio::fs::write(&file.path, &file.new_content).await else {
+                continue;
+            };
+            let mut stuck = Vec::new();
+            for done in &preview.files[..written] {
+                if tokio::fs::write(&done.path, &done.original).await.is_err() {
+                    stuck.push(done.path.as_str());
+                }
+            }
+            let path = &file.path;
+            let message = if stuck.is_empty() {
+                format!(
+                    "Could not write {path}: {error}. Files already written were restored; nothing changed. The preview is kept."
+                )
+            } else {
+                let files = stuck.join(", ");
+                format!(
+                    "Could not write {path}: {error}. Restoring failed for these files, which still hold the new content: {files}. The preview is kept."
+                )
+            };
+            return Err(ServiceError::Internal(message));
+        }
+
+        self.previews.remove(id);
+
+        let summary_results: Vec<FileSummaryResult> = preview
+            .files
+            .iter()
+            .map(|file| FileSummaryResult {
+                file_path: file.path.clone(),
+                file_size_bytes: file.new_content.len() as u64,
+                total_changes: file.changes,
+                lines_changed: 0,
+                file_hash: file.original_hash.clone(),
+                sample_changes: vec![],
+            })
+            .collect();
+        Ok(FileReplaceResult {
+            file_results: vec![],
+            total_files_found: summary_results.len(),
+            files_with_changes: summary_results.len(),
+            total_changes: summary_results.iter().map(|f| f.total_changes).sum(),
+            summary_results,
+            next_cursor: None,
+            dry_run: false,
+            preview_id: Some(id.to_string()),
+            skipped_files: vec![],
+            stopped_at_size_limit: false,
+        })
+    }
+
     pub async fn file_replace(
         &self,
         param: FileReplaceParam,
     ) -> Result<FileReplaceResult, ServiceError> {
+        if let Some(id) = &param.preview_id {
+            return self.apply_preview(id).await;
+        }
         if let Some(ref cursor) = param.cursor
             && cursor.is_complete
         {
@@ -278,6 +358,9 @@ impl ReplaceService {
         &self,
         param: RuleReplaceParam,
     ) -> Result<FileReplaceResult, ServiceError> {
+        if let Some(id) = &param.preview_id {
+            return self.apply_preview(id).await;
+        }
         // Check if cursor indicates completion
         if let Some(ref cursor) = param.cursor
             && cursor.is_complete

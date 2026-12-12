@@ -96,6 +96,7 @@ function debug() {
         dry_run: false, // Actually perform the replacement
         summary_only: false,
         cursor: None,
+        preview_id: None,
     };
 
     let result = service.rule_replace(param).await.unwrap();
@@ -158,6 +159,7 @@ function oldCode() {
         dry_run: true, // Just preview
         summary_only: false,
         cursor: None,
+        preview_id: None,
     };
 
     let replace_result = service.rule_replace(replace_param).await.unwrap();
