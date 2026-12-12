@@ -295,3 +295,39 @@ async fn test_file_search_cursor_visits_every_file_once() {
     seen.dedup();
     assert_eq!(seen.len(), 5);
 }
+
+#[tokio::test]
+async fn test_max_results_zero_still_advances() {
+    let (service, temp_dir) = create_test_search_service();
+    for name in ["a.js", "b.js", "c.js"] {
+        create_test_file(temp_dir.path(), name, "console.log('x');");
+    }
+
+    let mut cursor: Option<CursorParam> = None;
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        let result = service
+            .file_search(FileSearchParam {
+                path_pattern: "*.js".to_string(),
+                pattern: "console.log($VAR)".to_string(),
+                language: "javascript".to_string(),
+                max_results: 0,
+                cursor: cursor.clone(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(!result.matches.is_empty(), "page must hold at least a file");
+        seen.extend(result.matches.iter().map(|m| m.file_path.clone()));
+        let next = result.next_cursor.unwrap();
+        if next.is_complete {
+            break;
+        }
+        cursor = Some(CursorParam {
+            last_file_path: next.last_file_path,
+            is_complete: false,
+        });
+    }
+
+    assert_eq!(seen.len(), 3, "every file is reached: {seen:?}");
+}

@@ -231,6 +231,8 @@ impl SearchService {
         let cursor_filter = cursor.as_ref().map(|c| c.last_file_path.clone());
         let mut paginated_files: Vec<(String, u64)> = Vec::new();
         let mut files_processed_count = 0;
+        // A page of zero files would never advance the cursor.
+        let max_results = max_results.max(1);
 
         for (path_str, file_size) in sorted_files.into_iter() {
             if let Some(ref start_path) = cursor_filter
