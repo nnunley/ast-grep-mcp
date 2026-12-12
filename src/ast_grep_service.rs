@@ -215,68 +215,6 @@ impl AstGrepService {
         })
     }
 
-    fn parse_rule_config(&self, rule_config_str: &str) -> Result<RuleConfig, ServiceError> {
-        // First try to parse as YAML
-        if let Ok(config) = serde_yaml::from_str::<RuleConfig>(rule_config_str) {
-            return Ok(config);
-        }
-
-        // If YAML fails, try JSON
-        serde_json::from_str::<RuleConfig>(rule_config_str).map_err(|e| {
-            let (ast_structure, node_kinds) = self.get_ast_debug_info(rule_config_str, "yaml"); // Assuming rule config is YAML
-            ServiceError::AstAnalysisError {
-                message: format!("Failed to parse rule config as YAML or JSON: {e}"),
-                code: rule_config_str.to_string(),
-                language: "yaml".to_string(), // Or "json" if it was tried as JSON
-                ast_structure,
-                node_kinds,
-            }
-        })
-    }
-
-    fn validate_rule_config(&self, config: &RuleConfig) -> Result<(), ServiceError> {
-        // Validate language
-        self.parse_language(&config.language)?;
-
-        // Validate rule has at least one condition
-        if !self.has_rule_condition(&config.rule) {
-            let rule_str = serde_json::to_string(&config.rule).unwrap_or_else(|_| "{}".to_string());
-            let (ast_structure, node_kinds) = self.get_ast_debug_info(&rule_str, &config.language);
-            return Err(ServiceError::AstAnalysisError {
-                message: "Rule must have at least one condition (e.g., pattern, kind, regex)."
-                    .to_string(),
-                code: rule_str,
-                language: config.language.clone(),
-                ast_structure,
-                node_kinds,
-            });
-        }
-
-        Ok(())
-    }
-
-    fn has_rule_condition(&self, rule: &RuleObject) -> bool {
-        rule.pattern.is_some()
-            || rule.kind.is_some()
-            || rule.regex.is_some()
-            || rule.inside.is_some()
-            || rule.has.is_some()
-            || rule.follows.is_some()
-            || rule.precedes.is_some()
-            || rule.all.as_ref().is_some_and(|v| !v.is_empty())
-            || rule.any.as_ref().is_some_and(|v| !v.is_empty())
-            || rule.not.is_some()
-            || rule.matches.is_some()
-    }
-
-    fn extract_pattern_from_rule(&self, rule: &RuleObject) -> Option<String> {
-        match &rule.pattern {
-            Some(PatternSpec::Simple(pattern)) => Some(pattern.clone()),
-            Some(PatternSpec::Advanced { context, .. }) => Some(context.clone()),
-            None => None,
-        }
-    }
-
     #[tracing::instrument(skip(self), fields(language = %param.language, pattern = %param.pattern))]
     pub async fn search(&self, param: SearchParam) -> Result<SearchResult, ServiceError> {
         let result = self.search_service.search(param).await?;
@@ -328,67 +266,7 @@ impl AstGrepService {
         &self,
         param: RuleValidateParam,
     ) -> Result<RuleValidateResult, ServiceError> {
-        let mut errors = Vec::new();
-        let mut warnings = Vec::new();
-        let mut test_matches: Option<RuleTestResult> = None;
-
-        // Parse the rule configuration
-        let config = match self.parse_rule_config(&param.rule_config) {
-            Ok(config) => config,
-            Err(e) => {
-                errors.push(e.to_string());
-                return Ok(RuleValidateResult {
-                    valid: false,
-                    errors,
-                    test_results: None,
-                });
-            }
-        };
-
-        // Validate the configuration
-        if let Err(e) = self.validate_rule_config(&config) {
-            errors.push(e.to_string());
-        }
-
-        // If test code is provided, test the rule against it
-        if let Some(ref test_code) = param.test_code
-            && errors.is_empty()
-            && let Some(pattern_str) = self.extract_pattern_from_rule(&config.rule)
-        {
-            match self.parse_language(&config.language) {
-                Ok(_lang) => {
-                    let search_param = SearchParam::new(test_code, &pattern_str, &config.language);
-
-                    match self.search(search_param).await {
-                        Ok(result) => {
-                            test_matches = Some(RuleTestResult {
-                                matches_found: result.matches.len(),
-                                sample_matches: result
-                                    .matches
-                                    .into_iter()
-                                    .take(5)
-                                    .map(|m| m.text)
-                                    .collect(),
-                            });
-                        }
-                        Err(e) => {
-                            warnings.push(format!("Pattern test failed: {e}"));
-                        }
-                    }
-                }
-                Err(e) => {
-                    errors.push(e.to_string());
-                }
-            }
-        } else if param.test_code.is_some() && !errors.is_empty() {
-            warnings.push("Test code provided but rule has errors".to_string());
-        }
-
-        Ok(RuleValidateResult {
-            valid: errors.is_empty(),
-            errors,
-            test_results: test_matches,
-        })
+        crate::rules::validate_rule(param).await
     }
 
     #[tracing::instrument(skip(self), fields(rule_id))]

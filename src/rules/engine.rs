@@ -6,7 +6,7 @@
 use super::evaluation::RuleEvaluator;
 use crate::errors::ServiceError;
 use crate::types::{ChangeResult, MatchResult};
-use ast_grep_config::{GlobalRules, RuleConfig, from_yaml_string};
+use ast_grep_config::{GlobalRules, RuleCollection, RuleConfig, from_yaml_string};
 use ast_grep_core::meta_var::MetaVariable;
 use ast_grep_core::tree_sitter::LanguageExt;
 use ast_grep_language::SupportLang;
@@ -38,6 +38,15 @@ pub fn parse_rule(yaml: &str) -> Result<Rule, ServiceError> {
             "rule_config holds {n} rules; pass one"
         ))),
     }
+}
+
+/// Wrap a rule in ast-grep's `RuleCollection`, which selects the files a rule runs on as the
+/// CLI does: by language from the file extension, then the rule's `files`/`ignores` globs.
+/// As in `ast-grep scan`, a rule with `severity: off` runs on no file.
+pub fn rule_collection(rule: Rule) -> Result<RuleCollection<SupportLang>, ServiceError> {
+    RuleCollection::try_new(vec![rule]).map_err(|error| {
+        ServiceError::ParserError(format!("Invalid glob in `files` or `ignores`: {error}"))
+    })
 }
 
 /// An error's `Display` text followed by its `source()` chain, so the offending key is named.
@@ -76,7 +85,18 @@ impl RuleEvaluator {
             return Ok(None);
         };
         let root = rule.language.ast_grep(code);
-        let edits = root.root().replace_all(&rule.matcher, fixer);
+        // Not `replace_all`: it takes the replacer by value, and the blanket `Replacer` impl
+        // for `&Fixer` drops the fixer's `expandStart`/`expandEnd` range. Matches come in
+        // source order, outer before inner; an edit overlapping an earlier one is skipped.
+        let mut edits = Vec::new();
+        let mut written_to = 0;
+        for node_match in root.root().find_all(&rule.matcher) {
+            let edit = node_match.make_edit(&rule.matcher, fixer);
+            if edit.position >= written_to {
+                written_to = edit.position + edit.deleted_length;
+                edits.push(edit);
+            }
+        }
         if edits.is_empty() {
             return Ok(None);
         }
@@ -261,7 +281,59 @@ mod tests {
         let result = parse_rule(
             "id: t\nlanguage: javascript\nrule:\n  pattern: console.log($A)\nconstraints:\n  Z:\n    kind: string\n",
         );
-        assert!(result.is_err());
+        let err = result.err().unwrap();
+        match err {
+            ServiceError::ParserError(text) => assert!(text.contains("`Z`"), "{text}"),
+            other => panic!("expected ParserError, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_rewrite_positions_count_characters() {
+        let r = full("pattern: foo($A)", "fix: bar($A)\n");
+        let rw = RuleEvaluator::new()
+            .rewrite(&r, "const s = 'é'; foo(1);")
+            .unwrap()
+            .unwrap();
+        let c = &rw.changes[0];
+        assert_eq!((c.start_line, c.end_line), (0, 0));
+        assert_eq!((c.start_col, c.end_col), (15, 21));
+        assert_eq!(c.old_text, "foo(1)");
+        assert_eq!(c.new_text, "bar(1)");
+    }
+
+    #[test]
+    fn test_rewrite_positions_span_lines() {
+        let r = full("pattern: foo($$$A)", "fix: bar($$$A)\n");
+        let rw = RuleEvaluator::new()
+            .rewrite(&r, "x;\nfoo(1,\n  2);\n")
+            .unwrap()
+            .unwrap();
+        let c = &rw.changes[0];
+        assert_eq!((c.start_line, c.end_line), (1, 2));
+        assert_eq!((c.start_col, c.end_col), (0, 4));
+    }
+
+    #[test]
+    fn test_fix_expand_end_widens_edit() {
+        let r = full(
+            "pattern: foo($A)",
+            "fix:\n  template: ''\n  expandEnd:\n    regex: ','\n",
+        );
+        let rw = RuleEvaluator::new()
+            .rewrite(&r, "const xs = [foo(1), bar(2), foo(3)];\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(rw.new_code, "const xs = [ bar(2), ];\n");
+        assert_eq!(rw.changes[0].old_text, "foo(1),");
+    }
+
+    #[test]
+    fn test_empty_ellipsis_capture_is_empty_string() {
+        let r = rule("  pattern: foo($$$ARGS)");
+        let m = RuleEvaluator::new().find_matches(&r, "foo();");
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].vars.get("ARGS").map(String::as_str), Some(""));
     }
 
     #[test]

@@ -209,7 +209,9 @@ function standalone() {
 "#,
     );
 
-    // Test individual components of the complex rule
+    // Test individual components of the complex rule. ast-grep requires a rule to name the
+    // node kinds it can match, so each component is paired with `kind: method_definition`;
+    // `has`/`inside` look past the direct child/parent only with `stopBy: end`.
     let test_cases = vec![
         (
             "kind: method_definition",
@@ -217,31 +219,27 @@ function standalone() {
             3, // All 3 methods in the class
         ),
         (
-            "has:\n  pattern: console.log($MSG)",
+            "kind: method_definition\nhas:\n  pattern: console.log($MSG)\n  stopBy: end",
             "Methods containing console.log",
             2, // debug() and calculate()
         ),
         (
-            "inside:\n  pattern: class $CLASS { $METHODS }",
+            // `$$$METHODS`: a single `$METHODS` matches a class body of exactly one member.
+            "kind: method_definition\ninside:\n  pattern: class $CLASS { $$$METHODS }\n  stopBy: end",
             "Methods inside a class",
             3, // All methods in MyClass
         ),
         (
-            "not:\n  has:\n    pattern: return $VALUE",
+            "kind: method_definition\nnot:\n  has:\n    pattern: return $VALUE\n    stopBy: end",
             "Methods without return statements",
             2, // debug() and process()
         ),
     ];
 
     for (rule_part, description, expected_matches) in test_cases {
-        let rule_config = format!(
-            r#"
-id: test-relational-component
-language: javascript
-rule:
-  {rule_part}
-"#
-        );
+        let rule_body: String = rule_part.lines().map(|l| format!("  {l}\n")).collect();
+        let rule_config =
+            format!("id: test-relational-component\nlanguage: javascript\nrule:\n{rule_body}");
 
         let param = RuleSearchParam {
             rule_config,
@@ -308,6 +306,7 @@ function standalone() {
 "#,
     );
 
+    // `stopBy: end`: ast-grep's `has`/`inside` otherwise check only the direct child/parent.
     let rule_config = r#"
 id: test-complex-relational
 language: javascript
@@ -316,11 +315,14 @@ rule:
     - kind: method_definition
     - has:
         pattern: console.log($MSG)
+        stopBy: end
     - inside:
         pattern: class $CLASS { $$$METHODS }
+        stopBy: end
     - not:
         has:
           pattern: return $VALUE
+          stopBy: end
 "#;
 
     let param = RuleSearchParam {

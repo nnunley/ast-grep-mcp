@@ -7,8 +7,11 @@ rule:
     - kind: method_definition
     - has:
         pattern: console.log($MSG)
+        stopBy: end
     - inside:
         pattern: class $CLASS { $$$METHODS }
+        stopBy: end
     - not:
         has:
           pattern: return $VALUE
+          stopBy: end
