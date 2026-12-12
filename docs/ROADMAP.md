@@ -12,6 +12,19 @@ These make the server do something other than what it says.
 
 - **A pattern that doesn't parse reports "No matches".** For example
   `function (` should return an error that says the pattern is invalid.
+- **The file walk skips nothing and ignores `.gitignore`.**
+  `find_and_filter_files` in `src/search.rs` descends into `node_modules`,
+  `target` and `.git`, and does not honour `.gitignore`, which the ast-grep CLI
+  does. A default `**/*` search fills its pages with `.git` and `target` files,
+  and a write over `**/*` can touch vendored code. Walk with the `ignore`
+  crate's `WalkBuilder`.
+- **Rule ids go into file paths unchecked.** `create`, `get` and `delete` in
+  `src/rules/storage.rs` join the id onto the rules directory, so an id like
+  `../escape` reads or writes outside it. Reject ids that contain a path
+  separator or `..`.
+- **Paging counts include files the rule never runs on.** "Searched N files"
+  and `total_files_found` count files in other languages and files excluded by
+  the rule's `files` and `ignores`. Count only the files the rule runs on.
 
 ## 2. Decide
 

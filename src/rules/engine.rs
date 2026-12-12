@@ -34,7 +34,7 @@ pub fn parse_rule(yaml: &str) -> Result<Rule, ServiceError> {
         )),
         1 => Ok(rules.remove(0)),
         n => Err(ServiceError::ParserError(format!(
-            "rule_config holds {n} rules; pass one"
+            "holds {n} rules; a rule file or rule_config must hold one"
         ))),
     }
 }
@@ -384,7 +384,7 @@ mod tests {
         let one = "id: t\nlanguage: javascript\nrule:\n  pattern: foo($A)\n";
         let err = parse_rule(&format!("{one}---\n{one}")).err().unwrap();
         assert!(
-            matches!(&err, ServiceError::ParserError(m) if m == "rule_config holds 2 rules; pass one")
+            matches!(&err, ServiceError::ParserError(m) if m == "holds 2 rules; a rule file or rule_config must hold one")
         );
     }
 
