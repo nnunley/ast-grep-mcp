@@ -64,23 +64,25 @@ impl SearchService {
         // Check if this is a direct file path (not a glob pattern)
         let path = std::path::Path::new(&validated_pattern);
         if path.is_file() {
-            // Validate the file is under a root directory
-            self.validate_file_under_roots(&validated_pattern)?;
+            // Validate the file is under a root directory, and report it by its
+            // absolute path like files found by glob, so nothing downstream
+            // (stored previews in particular) depends on the working directory.
+            let file_path = self.validate_file_under_roots(&validated_pattern)?;
 
             // Get file metadata
-            let metadata = std::fs::metadata(&validated_pattern).map_err(|e| {
+            let metadata = std::fs::metadata(&file_path).map_err(|e| {
                 ServiceError::Internal(format!("Failed to read file metadata: {e}"))
             })?;
 
             let file_paths = if metadata.len() <= max_file_size {
-                vec![(validated_pattern.clone(), metadata.len())]
+                vec![(file_path.clone(), metadata.len())]
             } else {
                 vec![]
             };
 
             let total_files = file_paths.len();
             let next_cursor = Some(CursorResult {
-                last_file_path: validated_pattern.clone(),
+                last_file_path: file_path,
                 is_complete: true,
             });
 
@@ -436,17 +438,22 @@ impl SearchService {
         })
     }
 
-    fn validate_file_under_roots(&self, file_path: &str) -> Result<(), ServiceError> {
+    /// Checks that `file_path` lies under a root directory and returns it as an
+    /// absolute path. A relative path is made absolute against the working
+    /// directory; symlinks are left as given.
+    fn validate_file_under_roots(&self, file_path: &str) -> Result<String, ServiceError> {
         let path = std::path::Path::new(file_path);
         let canonical_path = path
             .canonicalize()
             .map_err(|e| ServiceError::Internal(format!("Failed to canonicalize path: {e}")))?;
+        let absolute_path = std::path::absolute(path)
+            .map_err(|e| ServiceError::Internal(format!("Failed to make path absolute: {e}")))?;
 
         for root in &self.config.root_directories {
             if let Ok(canonical_root) = root.canonicalize()
                 && canonical_path.starts_with(&canonical_root)
             {
-                return Ok(());
+                return Ok(absolute_path.to_string_lossy().into_owned());
             }
         }
 

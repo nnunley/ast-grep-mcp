@@ -558,6 +558,32 @@ async fn test_preview_paths_are_absolute() {
 }
 
 #[tokio::test]
+async fn test_preview_path_is_absolute_for_a_single_relative_file() {
+    // A path_pattern naming one file, relative to the working directory, as a
+    // model typically passes it. The dry run writes nothing.
+    let service = AstGrepService::with_config(ServiceConfig {
+        root_directories: vec![std::env::current_dir().unwrap()],
+        ..Default::default()
+    });
+    let result = service
+        .file_replace(FileReplaceParam {
+            path_pattern: "tests/fixtures/sample.js".to_string(),
+            pattern: "function $NAME($$$P) { $$$B }".to_string(),
+            replacement: "const $NAME = ($$$P) => { $$$B }".to_string(),
+            language: "javascript".to_string(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    let id = result.preview_id.expect("preview id");
+    let path = service.previews().get(&id).unwrap().files[0].path.clone();
+
+    assert!(std::path::Path::new(&path).is_absolute(), "{path}");
+    assert!(path.ends_with("tests/fixtures/sample.js"), "{path}");
+}
+
+#[tokio::test]
 async fn test_file_replace_handler_requires_fields_without_preview_id() {
     let dir = TempDir::new().unwrap();
     let a = dir.path().join("a.js");
