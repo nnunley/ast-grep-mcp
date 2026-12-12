@@ -503,3 +503,89 @@ async fn test_explicit_empty_replacement_deletes_matches() {
 
     assert_eq!(fs::read_to_string(&a).unwrap(), ";\n");
 }
+
+async fn dry_run_id(service: &AstGrepService) -> String {
+    route(
+        service,
+        "file_replace",
+        serde_json::json!({
+            "path_pattern": "**/*.js", "pattern": "console.log($A)",
+            "replacement": "logger.debug($A)", "language": "javascript", "dry_run": true,
+        }),
+    )
+    .await
+    .unwrap();
+    service.previews().live_listing().pop().unwrap().0
+}
+
+fn resource_text(result: &rmcp::model::ReadResourceResult) -> (String, Option<String>) {
+    match &result.contents[0] {
+        rmcp::model::ResourceContents::TextResourceContents {
+            text, mime_type, ..
+        } => (text.clone(), mime_type.clone()),
+        other => panic!("expected text contents, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn test_read_file_resource_returns_diff() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.js"), "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = dry_run_id(&service).await;
+
+    let uri = ast_grep_mcp::preview::file_uri(&id, 0);
+    let result = service.read_preview_resource(&uri).unwrap();
+    let (text, mime) = resource_text(&result);
+    assert!(text.contains("+logger.debug('a');"), "{text}");
+    assert_eq!(mime.as_deref(), Some("text/x-diff"));
+}
+
+#[tokio::test]
+async fn test_read_index_resource_lists_files() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.js"), "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = dry_run_id(&service).await;
+
+    let result = service
+        .read_preview_resource(&ast_grep_mcp::preview::preview_uri(&id))
+        .unwrap();
+    let (text, mime) = resource_text(&result);
+    let file_uri = ast_grep_mcp::preview::file_uri(&id, 0);
+    assert!(text.contains("a.js") && text.contains(&file_uri), "{text}");
+    assert!(text.starts_with("0. "), "{text}");
+    assert!(text.contains("(1 changes)"), "{text}");
+    assert_eq!(mime.as_deref(), Some("text/plain"));
+}
+
+#[tokio::test]
+async fn test_read_unknown_preview_says_expired() {
+    let dir = TempDir::new().unwrap();
+    let service = service_in(&dir);
+    let err = service
+        .read_preview_resource("ast-grep://preview/deadbeef/0")
+        .unwrap_err();
+    assert!(
+        err.message.contains("expired or never existed"),
+        "{}",
+        err.message
+    );
+}
+
+#[tokio::test]
+async fn test_read_malformed_uri_and_bad_file_index_are_not_found() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.js"), "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = dry_run_id(&service).await;
+
+    let err = service
+        .read_preview_resource("http://example.com/x")
+        .unwrap_err();
+    assert_eq!(err.message, "Unknown resource http://example.com/x");
+    let err = service
+        .read_preview_resource(&ast_grep_mcp::preview::file_uri(&id, 5))
+        .unwrap_err();
+    assert_eq!(err.message, format!("Preview {id} has no file 5"));
+}

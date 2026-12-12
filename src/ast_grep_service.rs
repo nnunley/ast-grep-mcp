@@ -54,8 +54,9 @@ use rmcp::{
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ErrorData, GetPromptRequestParams,
         GetPromptResponse, GetPromptResult, Implementation, InitializeResult, ListPromptsResult,
-        ListToolsResult, PaginatedRequestParams, Prompt, PromptArgument, PromptMessage, Role,
-        ServerCapabilities,
+        ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+        Prompt, PromptArgument, PromptMessage, ReadResourceRequestParams, ReadResourceResponse,
+        ReadResourceResult, Resource, ResourceContents, ResourceTemplate, Role, ServerCapabilities,
     },
     service::{RequestContext, RoleServer},
 };
@@ -533,6 +534,51 @@ impl AstGrepService {
     }
 }
 
+impl AstGrepService {
+    /// Serve a replace preview: the index (`ast-grep://preview/{id}`) or one file's diff
+    /// (`ast-grep://preview/{id}/{n}`).
+    pub fn read_preview_resource(&self, uri: &str) -> Result<ReadResourceResult, ErrorData> {
+        use crate::preview::{expired_message, file_uri, parse_preview_uri, unified_diff};
+
+        let Some((id, index)) = parse_preview_uri(uri) else {
+            return Err(ErrorData::resource_not_found(
+                format!("Unknown resource {uri}"),
+                None,
+            ));
+        };
+        let Some(preview) = self.previews().get(&id) else {
+            return Err(ErrorData::resource_not_found(expired_message(&id), None));
+        };
+        let contents = match index {
+            Some(n) => {
+                let Some(file) = preview.files.get(n) else {
+                    return Err(ErrorData::resource_not_found(
+                        format!("Preview {id} has no file {n}"),
+                        None,
+                    ));
+                };
+                let diff = unified_diff(&file.path, &file.original, &file.new_content);
+                ResourceContents::text(diff, uri).with_mime_type("text/x-diff")
+            }
+            None => {
+                let lines: Vec<String> = preview
+                    .files
+                    .iter()
+                    .enumerate()
+                    .map(|(n, file)| {
+                        let path = &file.path;
+                        let changes = file.changes;
+                        let file_uri = file_uri(&id, n);
+                        format!("{n}. {path} ({changes} changes) {file_uri}")
+                    })
+                    .collect();
+                ResourceContents::text(lines.join("\n"), uri).with_mime_type("text/plain")
+            }
+        };
+        Ok(ReadResourceResult::new(vec![contents]))
+    }
+}
+
 impl ServerHandler for AstGrepService {
     fn get_info(&self) -> InitializeResult {
         InitializeResult::new(
@@ -541,11 +587,49 @@ impl ServerHandler for AstGrepService {
                 .enable_tool_list_changed()
                 .enable_prompts()
                 .enable_prompts_list_changed()
+                .enable_resources()
                 .build(),
         )
         .with_server_info(Implementation::new("ast-grep-mcp", env!("CARGO_PKG_VERSION")))
         .with_instructions("ast-grep searches and rewrites code by syntax tree instead of text. Use it in place of text search when the match depends on code structure: every call to a function whatever its arguments, a declaration form, an API usage to migrate across files.\n\nPatterns are code with holes. $NAME matches exactly one node; $$$NAME matches zero or more (arguments, parameters, statements). Examples: console.log($$$ARGS) and function $NAME($$$PARAMS) { $$$BODY }. A pattern must parse as one syntax node in the target language. For a fragment that does not parse alone (a method, an object property), put it inside enough surrounding code to parse and pass the node kind to match as selector. Code inside a macro call (Rust assert_eq!, vec!) is matched only by a pattern that includes the macro call.\n\nfile_search and file_replace work on files; path_pattern is a file, a directory or a glob relative to the project root. file_replace only previews until you pass dry_run: false. max_results limits files per call; pass the returned next_cursor as cursor to continue. search and replace run on a code string you pass in, for trying a pattern on a sample. When a pattern matches nothing, generate_ast shows how the target code parses. rule_search and rule_replace take an ast-grep YAML rule for conditions one pattern cannot express (kind, regex, inside, has, not, any, all); check a rule with validate_rule first.
 ")
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        let mut resources = Vec::new();
+        for (id, files) in self.previews().live_listing() {
+            for (n, (path, changes)) in files.into_iter().enumerate() {
+                resources.push(
+                    Resource::new(crate::preview::file_uri(&id, n), path)
+                        .with_description(format!("{changes} changes"))
+                        .with_mime_type("text/x-diff"),
+                );
+            }
+        }
+        Ok(ListResourcesResult::with_all_items(resources))
+    }
+
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, ErrorData> {
+        Ok(ListResourceTemplatesResult::with_all_items(vec![
+            ResourceTemplate::new("ast-grep://preview/{id}/{n}", "replace preview diff")
+                .with_mime_type("text/x-diff"),
+        ]))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        self.read_preview_resource(&request.uri).map(Into::into)
     }
 
     #[tracing::instrument(skip(self, _request, _context))]

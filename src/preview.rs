@@ -109,6 +109,26 @@ impl PreviewStore {
     }
 }
 
+impl PreviewStore {
+    /// Unexpired previews, oldest first, as (id, [(path, changes)]); no file content.
+    pub fn live_listing(&self) -> Vec<(String, Vec<(String, usize)>)> {
+        let now = Instant::now();
+        let previews = self.previews.lock().unwrap();
+        previews
+            .iter()
+            .filter(|p| !p.expired_at(now))
+            .map(|p| {
+                let files = p
+                    .files
+                    .iter()
+                    .map(|f| (f.path.clone(), f.changes))
+                    .collect();
+                (p.id.clone(), files)
+            })
+            .collect()
+    }
+}
+
 pub fn content_hash(text: &str) -> String {
     format!("sha256:{}", hex::encode(Sha256::digest(text.as_bytes())))
 }
@@ -166,6 +186,22 @@ mod tests {
             new_content: "b".repeat(bytes / 2),
             changes: 1,
         }
+    }
+
+    #[test]
+    fn test_live_listing_gives_paths_and_counts_oldest_first_skipping_expired() {
+        let store = PreviewStore::default();
+        let stale = Instant::now() - PREVIEW_TTL - Duration::from_secs(1);
+        store.insert_at(vec![file("old", 2)], stale);
+        let first = store.insert(vec![file("a", 2), file("b", 2)]);
+        let second = store.insert(vec![file("c", 2)]);
+        assert_eq!(
+            store.live_listing(),
+            vec![
+                (first, vec![("a".to_string(), 1), ("b".to_string(), 1)]),
+                (second, vec![("c".to_string(), 1)]),
+            ]
+        );
     }
 
     #[test]
