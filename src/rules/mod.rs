@@ -1,5 +1,6 @@
 pub mod ast;
 pub mod ast_serde;
+pub mod engine;
 pub mod evaluation;
 pub mod parser;
 pub mod service;
