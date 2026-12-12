@@ -145,7 +145,7 @@ impl ToolService {
             ),
             tool(
                 "rule_replace",
-                "Rewrite files with an ast-grep YAML rule that has a fix field. Use it when the match needs conditions a single pattern cannot express. The fix can use the single-node variables ($NAME) the rule captures, but not $$$NAME. By default it previews: nothing is written, the result links one diff resource per file and carries a preview_id. To apply exactly what you reviewed, call again with only that preview_id. Without preview_id, rule_config is required. dry_run defaults to true; with preview_id, omit it or set it to false.",
+                "Rewrite files with an ast-grep YAML rule that has a fix field. Use it when the match needs conditions a single pattern cannot express. The fix can use the variables the rule captures ($NAME and $$$NAME). By default it previews: nothing is written, the result links one diff resource per file and carries a preview_id. To apply exactly what you reviewed, call again with only that preview_id. Without preview_id, rule_config is required. dry_run defaults to true; with preview_id, omit it or set it to false.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {

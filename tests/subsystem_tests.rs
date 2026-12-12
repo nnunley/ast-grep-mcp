@@ -224,7 +224,7 @@ function standalone() {
             2, // debug() and calculate()
         ),
         (
-            // `$$$METHODS`: a single `$METHODS` matches a class body of exactly one member.
+            // `$$$METHODS`: a single `$METHODS` does not match a class body of several members.
             "kind: method_definition\ninside:\n  pattern: class $CLASS { $$$METHODS }\n  stopBy: end",
             "Methods inside a class",
             3, // All methods in MyClass

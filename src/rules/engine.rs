@@ -329,6 +329,21 @@ mod tests {
     }
 
     #[test]
+    fn test_expanded_edit_swallows_later_match() {
+        // As `ast-grep scan -U`: the first edit widens over f(2), so f(2)'s own edit is dropped.
+        let r = full(
+            "pattern: f($A)",
+            "fix:\n  template: X\n  expandEnd:\n    stopBy: end\n    regex: '2'\n",
+        );
+        let rw = RuleEvaluator::new()
+            .rewrite(&r, "f(1), f(2);\n")
+            .unwrap()
+            .unwrap();
+        assert_eq!(rw.new_code, "X;\n");
+        assert_eq!(rw.changes.len(), 1);
+    }
+
+    #[test]
     fn test_empty_ellipsis_capture_is_empty_string() {
         let r = rule("  pattern: foo($$$ARGS)");
         let m = RuleEvaluator::new().find_matches(&r, "foo();");
