@@ -1,331 +1,322 @@
-# AST-Grep MCP Tool Usage Guide for LLMs
+# Tool Usage Guide
 
-This guide explains how to effectively use each tool in the AST-Grep MCP server for code analysis and transformation.
+This guide shows an MCP client, human or LLM, how to use each ast-grep-mcp tool. Examples show each tool's name followed by its arguments.
 
-## Quick Reference
+## Quick reference
 
-### Core Search Tools
-- **`search`** - Search patterns in code strings
-- **`file_search`** - Search patterns across files using glob patterns
-- **`generate_ast`** - View AST structure to understand node types
+| Task | Tool |
+| --- | --- |
+| Try a pattern on a code string | `search`, `validate_pattern` |
+| Find code in files | `file_search` |
+| Try a rewrite on a code string | `replace` |
+| Rewrite files | `file_replace` |
+| Match with conditions one pattern cannot express | `rule_search`, `rule_replace`, `validate_rule` |
+| Keep rules for reuse | `create_rule`, `list_rules`, `get_rule`, `delete_rule` |
+| Inspect code and languages | `generate_ast`, `list_languages`, `explore_patterns` |
+| Extract and restructure code | `analyze_refactoring`, `extract_function`, `refactor`, `validate_refactoring`, `list_refactorings`, `get_refactoring_info` |
 
-### Core Replace Tools
-- **`replace`** - Replace patterns in code strings
-- **`file_replace`** - Replace patterns across files (bulk operations)
+## Pattern syntax
 
-### Rule-Based Tools (Advanced)
-- **`rule_search`** - Search using YAML rule configurations
-- **`rule_replace`** - Replace using YAML rule configurations
-- **`validate_rule`** - Test and validate rule configurations
+A pattern is code with holes. It must parse as one syntax node in the target language.
 
-### Rule Management
-- **`create_rule`** - Store rule configurations for reuse
-- **`list_rules`** - List stored rules
-- **`get_rule`** - Retrieve stored rule by ID
-- **`delete_rule`** - Delete stored rule
+- **Literal code** matches itself: `console.log("hello")`.
+- **`$NAME`** matches exactly one node: `console.log($MSG)` matches a call with one argument.
+- **`$$$NAME`** matches zero or more nodes: `console.log($$$ARGS)` matches a call with any number of arguments.
+- **`$_`** matches any one node without capturing it.
 
-### Utility
-- **`list_languages`** - Get supported programming languages
+Reusing a name, as in `$A == $A`, requires both nodes to be identical. A captured variable carries into a replacement.
 
-## Pattern Syntax Guide
+Code inside a macro call (Rust `assert_eq!`, `vec!`) matches only a pattern that includes the macro call.
 
-### Basic Patterns
-- **Exact match**: `console.log("hello")`
-- **Single capture**: `console.log($MSG)` - captures one argument
-- **Multiple capture**: `console.log($$$ARGS)` - captures multiple arguments
-- **Any node**: `$_` - matches any single node
+### Common patterns
 
-### Common Pattern Examples
+JavaScript and TypeScript:
 
-#### JavaScript/TypeScript
 ```javascript
-// Function declarations
-function $NAME($PARAMS) { $$$BODY }
-
-// Function calls
+function $NAME($$$PARAMS) { $$$BODY }
 $OBJ.$METHOD($$$ARGS)
-
-// Variable declarations
 const $VAR = $VALUE
-
-// Import statements
-import $IMPORT from "$MODULE"
-
-// Class definitions
+import $NAME from $MODULE
 class $NAME extends $PARENT { $$$BODY }
 ```
 
-#### Python
+Python:
+
 ```python
-# Function definitions
-def $NAME($PARAMS): $$$BODY
-
-# Class definitions
+def $NAME($$$PARAMS): $$$BODY
 class $NAME($PARENT): $$$BODY
-
-# Import statements
 from $MODULE import $IMPORTS
-
-# Variable assignments
 $VAR = $VALUE
 ```
 
-#### Rust
+Rust:
+
 ```rust
-// Function definitions
-fn $NAME($PARAMS) -> $RETURN { $$$BODY }
-
-// Struct definitions
+fn $NAME($$$PARAMS) -> $RET { $$$BODY }
 struct $NAME { $$$FIELDS }
-
-// Implementation blocks
 impl $TRAIT for $TYPE { $$$METHODS }
 ```
 
-## Tool Usage Patterns
+`$PARAMS` without the triple dollar matches exactly one parameter, so `function $NAME($PARAMS) { $$$BODY }` misses `function f(a, b) {}`.
 
-### 1. Exploratory Analysis
+### Fragments that do not parse alone
 
-**Step 1: Check supported languages**
+A method or an object property is not a standalone node. Wrap it in enough code to parse, and set `selector` to the node kind to match:
+
 ```json
 {
-  "tool": "list_languages"
+  "pattern": "class A { foo() { $$$BODY } }",
+  "selector": "method_definition",
+  "language": "javascript"
 }
 ```
 
-**Step 2: Understand code structure**
+`context` supplies the surrounding code in place of `pattern` when `selector` is set. `generate_ast` shows the node kinds.
+
+### Strictness
+
+`strictness` sets how closely code must follow the pattern.
+
+| Level | Behavior |
+| --- | --- |
+| `smart` (default) | Skips unnamed nodes (punctuation such as a trailing comma) and comments in the code. |
+| `cst` | Requires every node, including punctuation and comments. |
+| `ast` | Skips unnamed nodes but not comments. |
+| `relaxed` | Skips unnamed nodes and comments. |
+| `signature` | Like `relaxed`, and also ignores identifier and literal text, comparing node kinds only. |
+
+When rewriting, levels other than `smart` and `cst` can leave trailing punctuation from the match in place. Preview first.
+
+## Workflows
+
+### Explore
+
+Learn the language names:
+
+```json
+{ "tool": "list_languages" }
+```
+
+See how code parses:
+
 ```json
 {
   "tool": "generate_ast",
-  "code": "function example() { return 42; }",
-  "language": "javascript"
+  "arguments": { "code": "function example() { return 42; }", "language": "javascript" }
 }
 ```
 
-**Step 3: Search for patterns**
+Try a pattern on that code:
+
 ```json
 {
   "tool": "search",
-  "code": "function example() { return 42; }",
-  "pattern": "function $NAME() { $$$BODY }",
-  "language": "javascript"
+  "arguments": {
+    "code": "function example() { return 42; }",
+    "pattern": "function $NAME() { $$$BODY }",
+    "language": "javascript"
+  }
 }
 ```
 
-### 2. Codebase Analysis
+`validate_pattern` checks that a pattern parses and, given `test_code`, says whether it matches and why not.
 
-**Find all function calls to a specific method:**
+### Search files
+
+`path_pattern` is a file, a directory (searched recursively), or a glob, relative to the project root.
+
 ```json
 {
   "tool": "file_search",
-  "path_pattern": "**/*.js",
-  "pattern": "console.log($$$ARGS)",
-  "language": "javascript",
-  "max_results": 50
+  "arguments": {
+    "path_pattern": "src/**/*.{ts,tsx}",
+    "pattern": "function $NAME($$$PARAMS) { $$$BODY }",
+    "language": "typescript",
+    "context_lines": 2
+  }
 }
 ```
 
-**Find functions with specific patterns:**
+`context_lines` adds source lines before and after each match; `context_before` and `context_after` set the two sides separately. Line and column numbers in results start at 0.
+
+### Rewrite files
+
+Rewriting takes three steps: preview, review, apply.
+
+**1. Preview.** `file_replace` previews by default (`dry_run` is `true`). It writes nothing and returns a `preview_id`.
+
 ```json
 {
-  "tool": "file_search",
-  "path_pattern": "src/**/*.{ts,tsx}",
-  "pattern": "function $NAME($PARAMS) { $$$BODY }",
-  "language": "typescript",
-  "context_lines": 2
+  "tool": "file_replace",
+  "arguments": {
+    "path_pattern": "**/*.js",
+    "pattern": "console.log($$$ARGS)",
+    "replacement": "logger.info($$$ARGS)",
+    "language": "javascript"
+  }
 }
 ```
 
-### 3. Code Refactoring
+**2. Review.** For a client on protocol 2025-06-18 or later, the result links one resource per file, `ast-grep://preview/{id}/{n}` (n counts from 0). Read each with `resources/read` to get a unified diff. `ast-grep://preview/{id}` is an index of the files. For other clients, read the same URIs directly if the client supports resources; otherwise rely on `summary_results`, which lists the changes per file.
 
-**Simple replacement:**
+**3. Apply.** Call again with only the `preview_id`:
+
+```json
+{
+  "tool": "file_replace",
+  "arguments": { "preview_id": "0f8e2c4a9b7d4e61a3c5d7e9f1b2a3c4" }
+}
+```
+
+The server writes exactly the preview you read. If any file changed since, it writes nothing; run the dry run again. Do not combine `preview_id` with other fields, and do not send `dry_run: true` with it. `rule_replace` works the same way.
+
+Limits on previews:
+
+- A preview expires after 30 minutes.
+- The server keeps at most 32 previews and 64 MiB in total, discarding the oldest first.
+- A page stops at 16 MiB of stored file content. The result then has `stopped_at_size_limit: true` and a `next_cursor`.
+- A file larger than that (original plus rewritten content) is listed under `skipped_files` and is not written by the apply. Rewrite it with `dry_run: false` and its path as `path_pattern`.
+
+`dry_run: false` without a `preview_id` rewrites at once, with nothing to compare against. Use it only for files too large to preview.
+
+To try a rewrite on a sample first, use `replace`:
+
 ```json
 {
   "tool": "replace",
-  "code": "console.log('debug message')",
-  "pattern": "console.log($MSG)",
-  "replacement": "console.debug($MSG)",
-  "language": "javascript"
+  "arguments": {
+    "code": "console.log('debug message')",
+    "pattern": "console.log($MSG)",
+    "replacement": "console.debug($MSG)",
+    "language": "javascript"
+  }
 }
 ```
 
-**Bulk file replacement (preview first):**
+ast-grep replaces text literally. It adds no commas, reorders no fields, and checks no syntax; write each replacement as valid code.
+
+For large rewrites, `summary_only: true` returns change counts per file, `include_samples: true` adds the first few changes per file, and `max_samples` sets how many (default 3).
+
+### Page through results
+
+`max_results` counts files per call. It defaults to 20 for `file_search` (maximum 50) and to 10000 for the replace tools. When more files remain, the result has a `next_cursor`. Pass it back as `cursor`, with the other arguments unchanged:
+
 ```json
 {
-  "tool": "file_replace",
-  "path_pattern": "**/*.js",
-  "pattern": "console.log($MSG)",
-  "replacement": "logger.info($MSG)",
-  "language": "javascript",
-  "dry_run": true,
-  "summary_only": true
+  "tool": "file_search",
+  "arguments": {
+    "path_pattern": "**/*.js",
+    "pattern": "console.log($$$ARGS)",
+    "language": "javascript",
+    "cursor": { "last_file_path": "src/util.js", "is_complete": false }
+  }
 }
 ```
 
-**Execute bulk replacement:**
-```json
-{
-  "tool": "file_replace",
-  "path_pattern": "**/*.js",
-  "pattern": "console.log($MSG)",
-  "replacement": "logger.info($MSG)",
-  "language": "javascript",
-  "dry_run": false,
-  "summary_only": false
-}
-```
+A `file_search` result that spans more than 10 files or 50 matches is trimmed to a summary plus the pagination fields. Narrow the pattern or path, or lower `max_results`, to see the matches.
 
-### 4. Advanced Rule-Based Operations
+### Use rules
 
-**Create a complex rule:**
+A rule is YAML. It needs `id`, `language`, and `rule`; `fix` makes it a rewrite.
+
 ```yaml
-id: remove-unused-imports
+id: var-to-const
 language: javascript
 rule:
-  pattern: import $NAME from "$MODULE"
-  constraints:
-    $NAME:
-      regex: "^[A-Z]"
-fix: |
-  // $NAME removed as unused
+  pattern: var $NAME = $VALUE;
+fix: const $NAME = $VALUE;
 ```
 
-**Use the rule:**
+A rule's `fix` replaces the whole matched node, so a statement pattern that ends in `;` needs a `fix` that ends in `;`. A `fix` may use `$NAME` variables but not `$$$NAME`; use `file_replace` for those.
+
+`rule` accepts `pattern`, `kind`, `regex`, `not`, `any`, `all`, `inside`, `has`, `follows`, and `precedes`. Write relational rules as members of an `all` list:
+
+```yaml
+id: log-in-function
+language: javascript
+rule:
+  all:
+    - pattern: console.log($ARG)
+    - inside:
+        kind: function_declaration
+```
+
+The `constraints` field is not supported.
+
+Check the rule first:
+
 ```json
 {
   "tool": "validate_rule",
-  "rule_config": "id: remove-unused-imports\nlanguage: javascript\nrule:\n  pattern: import $NAME from \"$MODULE\"\nfix: |\n  // Import removed",
-  "test_code": "import React from 'react';"
+  "arguments": {
+    "rule_config": "id: var-to-const\nlanguage: javascript\nrule:\n  pattern: var $NAME = $VALUE;\nfix: const $NAME = $VALUE;",
+    "test_code": "var x = 1;"
+  }
 }
 ```
 
-**Store rule for reuse:**
+Then run it with `rule_search` or `rule_replace`, passing the YAML as `rule_config`. `path_pattern` is optional; without it the rule covers every file under the project root.
+
+`create_rule` stores a rule under its `id` (set `overwrite: true` to replace one). `list_rules` filters by `language` and `severity`, `get_rule` returns the YAML, and `delete_rule` removes it. The server also loads rules from the `ruleDirs` of an `sgconfig.yml`.
+
+## Best practices
+
+1. **Start small.** Test a pattern with `search` on a sample, and use `generate_ast` to see the real structure.
+2. **Preview before applying.** Read every diff before sending the `preview_id`.
+3. **Use `context_lines`** to judge matches before rewriting them.
+4. **Page large jobs.** Lower `max_results` and follow `next_cursor`.
+5. **Take language names from `list_languages`.** Write `typescript`, not `ts`.
+
+## Common pitfalls
+
+| Problem | Fix |
+| --- | --- |
+| A pattern matches nothing | Run `generate_ast` on the target and compare its structure with the pattern. |
+| `$PARAMS` or `$ARGS` misses calls with several items | Use `$$$PARAMS` or `$$$ARGS`. |
+| A fragment fails to parse | Wrap it in surrounding code and set `selector`. |
+| The wrong language gives no matches | Pass the language name `list_languages` returns. |
+| Large files are skipped | Raise `max_file_size` (bytes; the default is 50 MiB). |
+| The rewrite leaves invalid code | Include punctuation in the replacement and preview first. |
+| JavaScript or CSS inside HTML is not found | Embedded languages are not supported. |
+
+## Examples by use case
+
+Find hardcoded passwords in Python:
+
 ```json
 {
-  "tool": "create_rule",
-  "rule_config": "id: remove-unused-imports\nlanguage: javascript\nrule:\n  pattern: import $NAME from \"$MODULE\"\nfix: |\n  // Import removed"
+  "tool": "file_search",
+  "arguments": {
+    "path_pattern": "**/*.py",
+    "pattern": "password = \"$PASS\"",
+    "language": "python"
+  }
 }
 ```
 
-## Best Practices
+Find SQL calls to review for injection:
 
-### 1. Start Simple
-- Begin with `search` on small code samples
-- Use `generate_ast` to understand node structure
-- Test patterns before applying to entire codebase
-
-### 2. Use Context Lines
-- Add `context_lines: 2` for better understanding
-- Helpful for reviewing matches before replacement
-
-### 3. Safe Bulk Operations
-- Always use `dry_run: true` first
-- Use `summary_only: true` for large operations
-- Check `include_samples: true` to see examples
-
-### 4. Pagination for Large Results
-- Use `max_results` to limit output
-- Implement cursor-based pagination for large codebases
-- Monitor `max_file_size` to avoid memory issues
-
-### 5. Language-Specific Considerations
-- Check exact language names with `list_languages`
-- Some languages have specific syntax requirements
-- Tree-sitter grammar differences affect pattern matching
-
-## Common Pitfalls
-
-### 1. Pattern Matching Issues
-- **Problem**: Pattern doesn't match expected code
-- **Solution**: Use `generate_ast` to see actual AST structure
-- **Example**: `console.log($MSG)` might need `console.log($$$ARGS)` for multiple arguments
-
-### 2. Language Specification
-- **Problem**: Wrong language causes no matches
-- **Solution**: Use exact language names from `list_languages`
-- **Example**: Use "typescript" not "ts", "javascript" not "js"
-
-### 3. Greedy vs Specific Patterns
-- **Problem**: Too many false positives
-- **Solution**: Make patterns more specific
-- **Example**: `$VAR = $VALUE` vs `const $VAR = $VALUE`
-
-### 4. File Size Limits
-- **Problem**: Large files skipped
-- **Solution**: Adjust `max_file_size` parameter
-- **Default**: 1MB limit for performance
-
-### 5. Complex Replacement Logic
-- **Problem**: Simple patterns can't handle complex transformations
-- **Solution**: Use rule-based tools with YAML configurations
-- **Example**: Conditional replacements, context-aware changes
-
-## Error Handling
-
-### Common Error Types
-1. **Syntax Errors**: Invalid pattern syntax
-2. **Language Errors**: Unsupported or misspelled language
-3. **File Access**: Permission or file not found errors
-4. **Resource Limits**: File too large or too many results
-
-### Debugging Steps
-1. Test pattern with `search` on small code sample
-2. Use `generate_ast` to verify AST structure
-3. Check language with `list_languages`
-4. Validate rules with `validate_rule`
-5. Start with small file sets before bulk operations
-
-## Examples by Use Case
-
-### Code Quality Analysis
 ```json
-// Find all TODO comments
 {
   "tool": "file_search",
-  "path_pattern": "**/*.{js,ts,py}",
-  "pattern": "// TODO: $MESSAGE",
-  "language": "javascript"
-}
-
-// Find functions without return statements
-{
-  "tool": "file_search",
-  "path_pattern": "**/*.js",
-  "pattern": "function $NAME($PARAMS) { $$$BODY }",
-  "language": "javascript"
+  "arguments": {
+    "path_pattern": "**/*.js",
+    "pattern": "query($SQL)",
+    "language": "javascript"
+  }
 }
 ```
 
-### Security Analysis
-```json
-// Find potential SQL injection
-{
-  "tool": "file_search",
-  "path_pattern": "**/*.js",
-  "pattern": "query($SQL)",
-  "language": "javascript"
-}
+Migrate a deprecated API (preview):
 
-// Find hardcoded credentials
-{
-  "tool": "file_search",
-  "path_pattern": "**/*.py",
-  "pattern": "password = \"$PASS\"",
-  "language": "python"
-}
-```
-
-### Migration Tasks
 ```json
-// Update deprecated API calls
 {
   "tool": "file_replace",
-  "path_pattern": "**/*.js",
-  "pattern": "oldAPI.$METHOD($$$ARGS)",
-  "replacement": "newAPI.$METHOD($$$ARGS)",
-  "language": "javascript",
-  "dry_run": true
+  "arguments": {
+    "path_pattern": "**/*.js",
+    "pattern": "oldAPI.$METHOD($$$ARGS)",
+    "replacement": "newAPI.$METHOD($$$ARGS)",
+    "language": "javascript"
+  }
 }
 ```
-
-This guide should help LLMs understand how to effectively use the AST-Grep MCP tools for various code analysis and transformation tasks.

@@ -1,42 +1,48 @@
-# ast-grep MCP Service
+# ast-grep MCP Server
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![MCP Compatible](https://img.shields.io/badge/MCP-Compatible-blue.svg)](https://modelcontextprotocol.io)
-[![Rust](https://img.shields.io/badge/rust-2024%2B-brightgreen.svg)](https://www.rust-lang.org)
+[![Rust](https://img.shields.io/badge/rust-1.90%2B-brightgreen.svg)](https://www.rust-lang.org)
 
-A Model Context Protocol (MCP) service that provides ast-grep functionality for structural code search and transformation. This service enables AI assistants to perform sophisticated code analysis and refactoring with token-efficient diff-based responses.
+ast-grep-mcp is a Model Context Protocol (MCP) server that gives AI assistants ast-grep's structural code search and rewriting. It matches code by syntax tree instead of text, so one pattern finds every call to a function whatever its arguments or formatting.
 
-## ✨ Key Features
+## Features
 
-- **🔍 Structural Search & Replace** - Use ast-grep's powerful AST-based pattern matching
-- **📁 Multi-Root Directory Support** - Search across multiple directory trees
-- **⚡ Token-Efficient Diffs** - Returns line-by-line changes instead of full file content
-- **🛡️ Safe by Default** - Dry-run mode with optional in-place file modification
-- **🌍 Multi-Language Support** - JavaScript, TypeScript, Rust, Python, Java, Go, and more
-- **📊 Comprehensive Documentation** - Built-in examples and best practices via `/documentation` tool
+- **Structural search and rewrite.** Patterns are code with holes; `$NAME` matches one node and `$$$NAME` matches zero or more.
+- **Reviewable rewrites.** `file_replace` and `rule_replace` preview by default, return a diff per file, and apply exactly the preview you reviewed.
+- **Paged results.** `max_results` limits the files per call, and `next_cursor` continues where the call stopped.
+- **YAML rules.** Rules express conditions that one pattern cannot: kind, regex, `not`, `any`, `all`, and relational rules such as `inside` and `has`.
+- **Project rules.** The server reads rule directories from `sgconfig.yml` and stores the rules you create.
+- **Many languages.** `list_languages` returns the names accepted by the `language` parameter.
 
-## 🚀 Installation
+## Installation
 
-### Option 1: Install from GitHub (Recommended)
+Rust 1.90 or later is required.
+
+Install from GitHub:
+
 ```bash
 cargo install --git https://github.com/nnunley/ast-grep-mcp
 ```
 
-### Option 2: Build from Source
+Or build from source:
+
 ```bash
 git clone https://github.com/nnunley/ast-grep-mcp
 cd ast-grep-mcp
 cargo install --path .
 ```
 
-## 🔧 Configuration
+Both install the `ast-grep-mcp` binary.
+
+## Configuration
 
 ### Claude Desktop
 
-Add to your Claude Desktop configuration file:
+Add the server to the Claude Desktop configuration file:
 
-**macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
-**Windows**: `%APPDATA%\Claude\claude_desktop_config.json`
+- macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+- Windows: `%APPDATA%\Claude\claude_desktop_config.json`
 
 ```json
 {
@@ -48,520 +54,258 @@ Add to your Claude Desktop configuration file:
 }
 ```
 
-### Project Configuration (sgconfig.yml)
+### Other MCP clients
 
-The service supports ast-grep's `sgconfig.yml` configuration files. When you start the service, it will:
+Configure the client to launch `ast-grep-mcp` as a stdio server.
 
-1. Search for `sgconfig.yml` in the current directory and parent directories
-2. Load rule directories specified in the configuration
-3. Make all rules from configured directories available for use
+### Command-line options
 
-Example `sgconfig.yml`:
+Run `ast-grep-mcp --help` for the full list.
+
+| Option | Default | Purpose |
+| --- | --- | --- |
+| `-d`, `--root-dir <PATH>` | current directory | Directory that `path_pattern` resolves against; direct file paths must lie under one. Repeat for several roots. |
+| `--max-file-size <BYTES>` | 52428800 (50 MiB) | Skip files larger than this. |
+| `--max-concurrency <N>` | 10 | Concurrent file operations. |
+| `--limit <N>` | 1000 | Maximum results per search. |
+| `--rules-dir <PATH>` | `~/.ast-grep-mcp/rules` | Where `create_rule` stores rules. |
+| `--pattern-cache-size <N>` | 1000 | Compiled patterns to cache. |
+| `--config <PATH>` | auto-discovered | Path to an `sgconfig.yml`. |
+
+Set `RUST_LOG=debug` for debug logging.
+
+```bash
+ast-grep-mcp --root-dir /path/to/project1 --root-dir /path/to/project2
+```
+
+### Project configuration (sgconfig.yml)
+
+At startup the server looks for `sgconfig.yml` (or `sgconfig.yaml`) in the first root directory, then in each parent directory. `--config` names a file explicitly. Every rule in the `ruleDirs` listed there becomes available to the rule tools.
+
 ```yaml
 ruleDirs:
   - ./rules
   - ./team-rules
-  - ./node_modules/@company/ast-grep-rules
 ```
 
-You can also specify a custom config path using the `--config` flag when starting the service.
+Rule IDs must be unique. When two files define the same ID, `list_rules` keeps the first rule it loads, ignores the rest, and prints a warning to stderr naming both files.
 
-**Note on Duplicate Rule IDs**: The ast-grep documentation states that rule IDs should be unique. When multiple rules have the same ID across different directories, this service:
-- Uses only the first rule encountered
-- Emits a warning to stderr showing both the duplicate and original file paths
-- Ignores subsequent rules with the same ID
+## Tools
 
-While testing shows the ast-grep CLI currently applies all rules with duplicate IDs, this behavior is undocumented and our approach ensures predictable rule application.
+The server provides 21 tools.
 
-### ⚠️ Important Usage Notes
+| Group | Tools |
+| --- | --- |
+| Pattern search | `search` (code string), `file_search` (files) |
+| Pattern rewrite | `replace` (code string), `file_replace` (files) |
+| Rules | `rule_search`, `rule_replace`, `validate_rule` |
+| Stored rules | `create_rule`, `list_rules`, `get_rule`, `delete_rule` |
+| Inspection | `generate_ast`, `validate_pattern`, `explore_patterns`, `list_languages` |
+| Refactoring | `analyze_refactoring`, `extract_function`, `refactor`, `validate_refactoring`, `list_refactorings`, `get_refactoring_info` |
 
-- **Manual Syntax Responsibility**: You are responsible for ensuring replacement patterns produce valid syntax
-- **Test Before Apply**: Always use `dry_run: true` first to preview changes
-- **Comma Placement**: Include commas explicitly in patterns - they are not automatically inserted
-- **Struct Update Syntax**: Fields must come before `..Default::default()` in Rust struct literals
+The server also offers three prompts: `pattern_help`, `pattern_debug`, and `pattern_optimize`. [TOOL_USAGE_GUIDE.md](TOOL_USAGE_GUIDE.md) describes how to use the tools.
 
-### Other MCP Clients
+### Searching files
 
-Configure your client to use `ast-grep-mcp` as a stdio-based MCP server.
+`file_search` takes a `path_pattern`, a `pattern`, and a `language`. `path_pattern` is a file, a directory (searched recursively), or a glob, relative to the project root. A direct file path must lie under a root directory.
 
-## 🛠️ Available Tools
-
-### 🎯 Automatic Language Injection Support
-
-The service automatically detects and searches embedded languages, mimicking ast-grep CLI behavior:
-
-- **JavaScript in HTML**: Search for JS patterns in `<script>` tags automatically
-- **CSS in HTML**: Search for CSS patterns in `<style>` tags automatically
-- **No configuration needed**: Just specify the pattern language, not the file language
-
-Example:
-```json
-{
-  "pattern": "console.log($MSG)",
-  "language": "javascript",  // Pattern language
-  "file": "index.html"       // Automatically detects JS in HTML
-}
-```
-
-### `search`
-Search for patterns in code strings (for quick checks).
-
-### `file_search`
-Search for patterns within files using glob patterns or direct file paths.
 ```json
 {
   "path_pattern": "src/**/*.js",
-  "pattern": "function $NAME($PARAMS) { $BODY }",
+  "pattern": "console.log($$$ARGS)",
   "language": "javascript",
-  "max_results": 20  // Optional, defaults to 20
+  "max_results": 20
 }
 ```
 
-**Supports both glob patterns and direct file paths:**
-- Glob patterns: `"src/**/*.js"`, `"*.rs"`, `"**/*.py"`
-- Direct file paths: `"/path/to/specific/file.js"`, `"src/main.rs"`
+`max_results` counts files, not matches. It defaults to 20 and may not exceed 50. Line and column numbers in results start at 0.
 
-**Security**: Direct file paths must be under configured root directories.
+When more files remain, the result carries a `next_cursor`. Pass it back unchanged as `cursor`, with the same other parameters:
 
-**Pagination**: For large result sets, use the cursor for pagination:
-```json
-// First request
-{
-  "path_pattern": "**/*.js",
-  "pattern": "console.log($VAR)",
-  "language": "javascript"
-}
-
-// Response includes cursor for next page
-// "next_cursor": { "cursor": "H4sIAAAAAAAAA...", "is_complete": false }
-
-// Next request with cursor
-{
-  "path_pattern": "**/*.js",
-  "pattern": "console.log($VAR)",
-  "language": "javascript",
-  "cursor": {
-    "cursor": "H4sIAAAAAAAAA..."
-  }
-}
-```
-
-**Large Result Optimization**: When results exceed 10 files or 50 matches, the response automatically switches to a lightweight format with essential pagination data to avoid token limits.
-
-### `replace`
-Replace patterns in code strings (for in-memory transformations).
-
-### `file_replace`
-🌟 **Token-efficient file replacement with diff output**
 ```json
 {
   "path_pattern": "src/**/*.js",
-  "pattern": "const $VAR = $VAL",
-  "replacement": "let $VAR = $VAL",
+  "pattern": "console.log($$$ARGS)",
   "language": "javascript",
-  "dry_run": true,  // Optional, defaults to true for safety
-  "max_results": 20  // Optional, defaults to 20
+  "cursor": { "last_file_path": "src/util.js", "is_complete": false }
 }
 ```
 
-⚠️ **Important**: ast-grep performs **literal pattern matching and replacement**. It does not:
-- Automatically insert commas between fields
-- Infer proper placement of struct update syntax (`..Default::default()`)
-- Handle syntax validation
+A result that spans more than 10 files or 50 matches is trimmed to a summary plus the pagination fields. Narrow the pattern or the path, or page with a smaller `max_results`, to see the matches.
 
-You must ensure your replacement patterns produce valid syntax.
+`context_lines` (or `context_before` and `context_after`) adds source lines around each match.
 
-**Returns compact diffs:**
+### Rewriting files
+
+`file_replace` rewrites files. Captured variables carry into the replacement. By default it previews: it writes nothing, stores the preview, and returns a `preview_id`.
+
 ```json
 {
-  "file_results": [{
-    "file_path": "src/main.js",
-    "changes": [
-      {
-        "line": 15,
-        "old_text": "const x = 5;",
-        "new_text": "let x = 5;"
-      }
-    ],
-    "total_changes": 1
-  }],
-  "dry_run": true
-}
-```
-
-**Pagination**: Similar to `file_search`, supports cursor-based pagination for large refactoring operations. Uses the same opaque, compressed cursor format.
-
-### `list_languages`
-Get all supported programming languages.
-
-### `generate_ast`
-🔍 **Essential for LLM users**: Generate syntax trees and discover Tree-sitter node kinds
-```json
-{
-  "code": "function test() { return 42; }",
+  "path_pattern": "src/**/*.js",
+  "pattern": "console.log($$$ARGS)",
+  "replacement": "logger.debug($$$ARGS)",
   "language": "javascript"
 }
 ```
-Returns AST structure and available node kinds like `function_declaration`, `identifier`, `statement_block` for use in Kind rules.
 
-### `documentation`
-Comprehensive usage examples and best practices.
+The workflow has three steps:
 
-## 📖 Pattern Examples
+1. **Preview.** Run the call above. `dry_run` defaults to `true`. The result reports `files_with_changes`, `total_changes`, and a `preview_id`.
+2. **Review.** A client on protocol 2025-06-18 or later receives one resource link per file, `ast-grep://preview/{id}/{n}` (n counts from 0). Read each with `resources/read` to get a unified diff. `ast-grep://preview/{id}` is an index of the files. Older clients receive no links but can read the same URIs, and the result's `summary_results` lists the changes per file.
+3. **Apply.** Call again with only the `preview_id`:
 
-### ⚠️ Important: Manual Comma Handling
-
-**ast-grep does NOT automatically insert commas.** You must include commas explicitly in your patterns:
-
-```rust
-// ❌ WRONG - Missing comma in replacement
-"Point { x: $X, y: $Y }" → "Point { x: $X, y: $Y z: 0 }"  // Invalid syntax
-
-// ✅ CORRECT - Comma included in replacement
-"Point { x: $X, y: $Y }" → "Point { x: $X, y: $Y, z: 0 }"  // Valid syntax
-```
-
-**Field ordering matters in struct updates:**
-```rust
-// ❌ WRONG - Fields after ..Default::default()
-Config { field: value, ..Default::default(), new_field: None }  // Invalid
-
-// ✅ CORRECT - Fields before ..Default::default()
-Config { field: value, new_field: None, ..Default::default() }  // Valid
-```
-
-### AST Pattern Language
-```javascript
-// Metavariables capture single nodes
-"console.log($VAR)"
-
-// Multiple statements/expressions
-"function $NAME($ARGS) { $$$BODY }"
-
-// Exact text matching
-"const API_KEY = 'secret'"
-```
-
-### Tree-sitter Node Kinds
-Use `generate_ast` to discover available node kinds for any language:
-```yaml
-# Kind rules match specific AST node types
-rule:
-  kind: function_declaration  # JavaScript/TypeScript
-  # OR
-  kind: fn_item             # Rust
-  # OR
-  kind: function_definition  # Python
-```
-
-### JavaScript/TypeScript
-```javascript
-// Find function declarations
-"function $NAME($PARAMS) { $BODY }"
-
-// Find console.log calls
-"console.log($VAR)"
-
-// Find variable assignments
-"const $VAR = $VALUE"
-```
-
-### Rust
-```rust
-// Find function definitions
-"fn $NAME($PARAMS) -> $RETURN_TYPE { $BODY }"
-
-// Find println! macros
-"println!($VAR)"
-
-// Find match expressions
-"match $EXPR { $ARMS }"
-```
-
-### Python
-```python
-// Find class definitions
-"class $NAME($BASE): $BODY"
-
-// Find function definitions
-"def $NAME($PARAMS): $BODY"
-```
-
-## 🔄 Workflow: Preview → Apply
-
-1. **Preview changes** (safe, default):
-```json
-{
-  "tool_code": "file_replace",
-  "tool_params": {
-    "pattern": "var $VAR = $VAL",
-    "replacement": "const $VAR = $VAL",
-    "dry_run": true
-  }
-}
-```
-
-2. **Apply changes** (when ready):
-```json
-{
-  "dry_run": false
-}
-```
-
-### 🎯 Best Practices for Reliable Patterns
-
-1. **Test patterns with simple examples first**
-2. **Use Context Lines** to understand insertion points:
    ```json
-   {
-     "pattern": "enabled: $VAL",
-     "context_before": 2,
-     "context_after": 2
-   }
+   { "preview_id": "0f8e2c4a9b7d4e61a3c5d7e9f1b2a3c4" }
    ```
-3. **Always include necessary commas** in replacement patterns
-4. **Match specific locations** rather than broad patterns when adding struct fields
-5. **Verify syntax** by ensuring `..Default::default()` remains last in struct literals
 
-## 🏃 Usage
+   The server writes exactly the stored preview. If any file changed since the preview, it writes nothing and tells you to preview again. If a write fails, it restores the files already written. Do not combine `preview_id` with other fields, and do not send `dry_run: true` with it.
 
-### Run as MCP Server
-```bash
-ast-grep-mcp
+`dry_run: false` without a `preview_id` rewrites the files at once, with no preview to compare against.
+
+Previews have limits:
+
+- A preview expires after 30 minutes.
+- The server keeps at most 32 previews and 64 MiB in total. The oldest go first.
+- A page of results stops at 16 MiB of stored file content. The result then has `stopped_at_size_limit: true` and a `next_cursor` for the remaining files.
+- A file whose original and rewritten content together exceed 16 MiB is not previewed. The result lists it under `skipped_files`, and applying the preview does not write it. To rewrite such a file, call again with `dry_run: false` and its path as `path_pattern`.
+
+`max_results` limits the files processed per call (default 10000). `summary_only`, `include_samples`, and `max_samples` shrink the response for large rewrites.
+
+`rule_replace` previews and applies the same way, using a YAML rule's `fix` field.
+
+### Matching options
+
+`strictness` sets how closely code must follow the pattern:
+
+| Level | Behavior |
+| --- | --- |
+| `smart` (default) | Skips unnamed nodes (punctuation such as a trailing comma) and comments in the code. |
+| `cst` | Requires every node, including punctuation and comments. |
+| `ast` | Skips unnamed nodes but not comments. |
+| `relaxed` | Skips unnamed nodes and comments. |
+| `signature` | Like `relaxed`, and also ignores identifier and literal text, comparing node kinds only. |
+
+When rewriting, levels other than `smart` and `cst` can leave trailing punctuation from the match in place. Preview first.
+
+A pattern must parse as one syntax node. A fragment that does not parse alone, such as a method, needs surrounding code and a `selector` naming the node kind to match:
+
+```json
+{
+  "pattern": "class A { foo() { $$$BODY } }",
+  "selector": "method_definition",
+  "language": "javascript"
+}
 ```
 
-### With Custom Root Directories
-```bash
-# Search in specific directories
-ast-grep-mcp --root-dir /path/to/project1 --root-dir /path/to/project2
+`context` supplies the surrounding code in place of `pattern` when `selector` is set. Use `generate_ast` to find node kinds. Code inside a macro call (Rust `assert_eq!`, `vec!`) matches only a pattern that includes the macro call.
 
-# Short form
-ast-grep-mcp -d /path/to/project1 -d /path/to/project2
+### Writing valid replacements
+
+ast-grep replaces text literally. It does not insert commas, reorder fields, or check syntax, so write each replacement as valid code in full:
+
+```text
+pattern:     Point { x: $X, y: $Y }
+replacement: Point { x: $X, y: $Y, z: 0 }     valid; the comma is explicit
+replacement: Point { x: $X, y: $Y z: 0 }      invalid; the comma is missing
 ```
 
-### With Debug Logging
-```bash
-RUST_LOG=debug ast-grep-mcp
+In a Rust struct literal, put new fields before `..Default::default()`.
+
+## Pattern examples
+
+A metavariable matches a whole node: `$NAME` matches one, `$$$NAME` matches zero or more. `$_` matches any one node without capturing it.
+
+```javascript
+console.log($$$ARGS)                          // calls with any arguments
+function $NAME($$$PARAMS) { $$$BODY }         // function declarations
+import $NAME from $MODULE                     // default imports
 ```
 
-### Full Command Line Options
-```bash
-ast-grep-mcp --help
-# Shows all available options:
-# -d, --root-dir <ROOT_DIRECTORIES>  Root directories to search in
-# --max-file-size <MAX_FILE_SIZE>    Maximum file size in bytes [default: 52428800]
+```rust
+fn $NAME($$$PARAMS) -> $RET { $$$BODY }       // functions with a return type
+println!($$$ARGS)                             // println! calls
+match $EXPR { $$$ARMS }                       // match expressions
 ```
 
-### Test Installation
-```bash
-# Should show help and available tools
-echo '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | ast-grep-mcp
+```python
+def $NAME($$$PARAMS): $$$BODY                 # function definitions
+class $NAME($PARENT): $$$BODY                 # classes with one base
 ```
 
-## 🧪 Development
+`$PARAMS` without the triple dollar matches exactly one parameter. Use `$$$PARAMS` for any number.
 
-### Run Tests
+## Rules
+
+A rule is YAML with `id`, `language`, and `rule` fields, plus optional `message`, `severity`, and `fix`:
+
+```yaml
+id: var-to-const
+language: javascript
+rule:
+  pattern: var $NAME = $VALUE;
+fix: const $NAME = $VALUE;
+```
+
+A rule's `fix` replaces the whole matched node, so a statement pattern that ends in `;` needs a `fix` that ends in `;` too.
+
+A rule's `rule` field accepts `pattern`, `kind`, `regex`, `not`, `any`, `all`, `inside`, `has`, `follows`, and `precedes`. Write relational rules as members of an `all` list:
+
+```yaml
+id: log-in-function
+language: javascript
+rule:
+  all:
+    - pattern: console.log($ARG)
+    - inside:
+        kind: function_declaration
+```
+
+Check a rule with `validate_rule` before using it with `rule_search` or `rule_replace`. A `fix` may use single-node variables (`$NAME`) but not `$$$NAME`; use `file_replace` for those. The rule's `constraints` field is not supported. [examples/README.md](examples/README.md) shows each tool call.
+
+`create_rule` stores a rule under its `id` in the rules directory. `list_rules`, `get_rule`, and `delete_rule` manage stored rules.
+
+## Command-line testing
+
+The binary also runs one-off commands, which test a pattern without an MCP client:
+
+```bash
+ast-grep-mcp search --pattern 'console.log($X)' --language javascript --code "console.log(1)"
+ast-grep-mcp file-search --pattern 'fn $NAME($$$ARGS)' --language rust --path-pattern 'src/**/*.rs'
+ast-grep-mcp generate-ast --language javascript --code "function test() {}"
+```
+
+`rule-search`, `rule-replace`, and `analyze-refactoring` are also available. Running `ast-grep-mcp` alone, or `ast-grep-mcp serve`, starts the MCP server.
+
+## Known limitations
+
+- Searching JavaScript or CSS embedded in HTML or Vue files is not supported. Search such files with the host language.
+- A rule's `constraints` field is ignored. Use `regex`, `not`, and `all` instead.
+- A rule's `fix` rejects `$$$NAME` variables.
+
+[docs/ROADMAP.md](docs/ROADMAP.md) lists these and the other open work, in priority order.
+
+## Development
+
 ```bash
 cargo test
-```
-
-### Run with Logging
-```bash
+cargo clippy
+cargo fmt
 RUST_LOG=debug cargo run
 ```
 
-### Lint & Format
-```bash
-cargo clippy
-cargo fmt
-```
+## Contributing
 
-## 🌟 Supported Languages
+1. Fork the repository.
+2. Create a feature branch.
+3. Add tests for new behavior.
+4. Run `cargo test` and confirm every test passes.
+5. Open a pull request.
 
-**Web**: JavaScript, TypeScript, TSX, HTML, CSS
-**Systems**: Rust, C, C++, Go
-**Enterprise**: Java, C#, Kotlin, Scala
-**Scripting**: Python, Ruby, Lua, Bash
-**Others**: Swift, Dart, Elixir, Haskell, PHP, YAML, JSON
+## License
 
-## 🗺️ Practical Development Roadmap
+MIT. See [LICENSE](LICENSE).
 
-Based on real-world usage patterns and user feedback, we're focusing on simple, high-value features that complement LLM capabilities rather than duplicate them.
+## Related projects
 
-### 🎯 Phase 1: Core Excellence (v0.1.1)
-
-**Immediate Priority - Fix and Polish**
-
-- [ ] **Fix language injection** - Complete the automatic language detection for HTML/JS/CSS
-- [ ] **Performance optimization** - Improve handling of large codebases (>10k files)
-- [ ] **Better error messages** - Clear, actionable error messages with suggestions
-- [ ] **Edge case handling** - Robustness improvements for malformed code
-
-### 🚀 Phase 2: High-Value Tools (v0.2.0)
-
-**Simple features that fill real gaps**
-
-- [ ] **`find_usage`** - Track where symbols are used across codebases
-  ```json
-  {
-    "symbol": "functionName",
-    "type": "imports|calls|definitions"
-  }
-  ```
-
-- [ ] **`validate_pattern`** - Test patterns against sample code
-  ```json
-  {
-    "pattern": "console.log($MSG)",
-    "test_code": "console.log('hello');",
-    "language": "javascript"
-  }
-  ```
-
-- [ ] **`preview_changes`** - Simple list of files that would be affected
-  ```json
-  {
-    "pattern": "var $X = $Y",
-    "replacement": "const $X = $Y",
-    "path_pattern": "**/*.js"
-  }
-  ```
-
-### ✨ Phase 3: Polish (v0.3.0)
-
-**Nice-to-have improvements**
-
-- [ ] **Enhanced language injection** - Support for more embedded languages
-- [ ] **Performance profiling** - Help users optimize their patterns
-- [ ] **Batch operation improvements** - Better progress reporting for large operations
-
-### 🔍 Implementation Status
-
-**Current Version: v0.1.0**
-- ✅ Core ast-grep pattern matching
-- ✅ Rule-based search and replace
-- ✅ `suggest_patterns` - Already implemented!
-- ✅ Tree-sitter node kind discovery
-- ✅ Token-efficient diff output
-- ✅ MCP service integration
-- ⚠️ Partial language injection (2/5 tests passing)
-
-**Focus**: Making the core tool excellent rather than adding complex "smart" features
-
-### 💡 Vision: Simple Tools, Maximum Value
-
-Keep ast-grep MCP focused on what it does best:
-- **Fast pattern matching** at scale
-- **Reliable transformations** with safety features
-- **Simple tools** that complement LLM capabilities
-- **Predictable behavior** that LLMs can rely on
-- **Efficient operations** on large codebases
-
-### 🤝 Contributing to the Roadmap
-
-We welcome contributions that align with our focused approach:
-
-1. **High Priority Items**: Performance optimization, dependency tracking, pattern validation
-2. **Good First Issues**: Fix language injection tests, documentation improvements, test coverage
-3. **Core Improvements**: Error handling, edge cases, batch operation efficiency
-
-**Note**: See [ROADMAP_ANALYSIS.md](ROADMAP_ANALYSIS.md) for detailed analysis of which features provide real value versus complexity.
-
-## 📋 Technical Architecture & Implementation Notes
-
-### Duplicate Rule ID Handling
-
-The ast-grep documentation states that rule IDs should be unique, but the CLI behavior with duplicates is undocumented. Our implementation follows a "first wins" strategy:
-
-- Only the first rule with a given ID is kept
-- Subsequent rules with the same ID are ignored and a warning is emitted
-- This ensures predictable rule application, unlike the undocumented CLI behavior
-
-### Known Issues & Future Improvements
-
-#### Language Injection Enhancement (TODO)
-The current automatic language injection (JavaScript in HTML, CSS in HTML) has limitations:
-
-**Current Status:**
-- ✅ Basic HTML/JS/CSS injection working
-- ✅ Detection based on file extension + pattern language
-- ✅ Integration with search methods
-
-**Remaining Work:**
-- Fix extraction patterns for script tags with attributes
-- Improve CSS extraction for styled-components and Vue scoped styles
-- Add more language combinations (Python/SQL, JS/GraphQL, Markdown code blocks)
-- Handle edge cases and malformed HTML
-- Performance optimization with caching
-- Configuration support via sgconfig.yml
-- Better error handling and fallback mechanisms
-
-#### Performance Optimization Opportunities
-- Cache extraction results for repeated searches
-- Improve rule evaluation performance for large files
-- Optimize AST parsing for frequently-used patterns
-- Implement parallel processing for bulk operations
-
-#### Error Handling Improvements
-- More comprehensive error recovery mechanisms
-- Better error messages for pattern matching failures
-- Graceful degradation when Tree-sitter parsing fails
-- Validation of user-provided patterns before execution
-
-## 📝 Changelog
-
-### [Unreleased]
-
-**Added:**
-- Initial release of ast-grep MCP service
-- Support for structural code search and replacement
-- Five main tools: `search`, `file_search`, `replace`, `file_replace`, `list_languages`
-- Parallelized file operations for improved performance
-- Cursor-based pagination for handling large result sets
-- Configurable file size limits and concurrency settings
-- Support for 20+ programming languages
-- Comprehensive documentation and examples
-- Full test suite with unit and integration tests
-- Rule management system with YAML configuration
-- Automatic language injection for embedded code
-- Debug tools for pattern testing and AST exploration
-
-**Technical Details:**
-- Built on rmcp (Rust MCP SDK)
-- Uses ast-grep-core for pattern matching
-- Supports MCP (Model Context Protocol)
-- Production-ready error handling
-- Base64-encoded pagination cursors
-- Configurable concurrency (default: 10 concurrent operations)
-- File size limits (default: 50MB per file)
-- Result limits (default: 1000 results per request)
-
-### [0.1.0] - 2024-07-02
-
-**Added:**
-- Initial project setup
-- Basic MCP service structure
-- MIT License
-- README with setup instructions
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Add tests for new functionality
-4. Ensure all tests pass: `cargo test`
-5. Submit a pull request
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🔗 Related Projects
-
-- [ast-grep](https://github.com/ast-grep/ast-grep) - The core ast-grep library
-- [Model Context Protocol](https://modelcontextprotocol.io) - The protocol specification
-- [Claude Code](https://claude.ai/code) - AI assistant with MCP support
-
----
-
-**Perfect for**: Code refactoring, pattern analysis, bulk transformations, and AI-assisted development workflows.
+- [ast-grep](https://github.com/ast-grep/ast-grep), the core library
+- [Model Context Protocol](https://modelcontextprotocol.io), the protocol specification
