@@ -1,12 +1,12 @@
 //! Tests for SearchService
-//! 
+//!
 //! This module contains unit tests for the search service that were originally
 //! embedded in the source files.
 
-use ast_grep_mcp::search::SearchService;
 use ast_grep_mcp::config::ServiceConfig;
 use ast_grep_mcp::pattern::PatternMatcher;
 use ast_grep_mcp::rules::RuleEvaluator;
+use ast_grep_mcp::search::SearchService;
 use ast_grep_mcp::types::*;
 use std::fs;
 use std::path::Path;
@@ -101,12 +101,12 @@ line4
 #[tokio::test]
 async fn test_file_search_basic() {
     let (service, temp_dir) = create_test_search_service();
-    
+
     // Create test files
     create_test_file(temp_dir.path(), "test1.js", "console.log('test1');");
     create_test_file(temp_dir.path(), "test2.js", "console.log('test2');");
     create_test_file(temp_dir.path(), "test3.ts", "console.log('test3');"); // Different extension
-    
+
     let param = FileSearchParam {
         path_pattern: "*.js".to_string(),
         pattern: "console.log($VAR)".to_string(),
@@ -115,19 +115,30 @@ async fn test_file_search_basic() {
     };
 
     let result = service.file_search(param).await.unwrap();
-    assert_eq!(result.files.len(), 2); // Only .js files
-    assert_eq!(result.total_matches, 2);
+    assert_eq!(result.matches.len(), 2); // Only .js files
+    assert_eq!(
+        result
+            .matches
+            .iter()
+            .map(|f| f.matches.len())
+            .sum::<usize>(),
+        2
+    );
 }
 
 #[tokio::test]
 async fn test_file_search_nested_directories() {
     let (service, temp_dir) = create_test_search_service();
-    
+
     // Create nested structure
     create_test_file(temp_dir.path(), "src/main.js", "console.log('main');");
-    create_test_file(temp_dir.path(), "src/utils/helper.js", "console.log('helper');");
+    create_test_file(
+        temp_dir.path(),
+        "src/utils/helper.js",
+        "console.log('helper');",
+    );
     create_test_file(temp_dir.path(), "tests/test.js", "console.log('test');");
-    
+
     let param = FileSearchParam {
         path_pattern: "**/*.js".to_string(),
         pattern: "console.log($VAR)".to_string(),
@@ -136,19 +147,30 @@ async fn test_file_search_nested_directories() {
     };
 
     let result = service.file_search(param).await.unwrap();
-    assert_eq!(result.files.len(), 3);
-    assert_eq!(result.total_matches, 3);
+    assert_eq!(result.matches.len(), 3);
+    assert_eq!(
+        result
+            .matches
+            .iter()
+            .map(|f| f.matches.len())
+            .sum::<usize>(),
+        3
+    );
 }
 
 #[tokio::test]
 async fn test_file_search_max_results_limit() {
     let (service, temp_dir) = create_test_search_service();
-    
+
     // Create multiple files
     for i in 1..=5 {
-        create_test_file(temp_dir.path(), &format!("test{}.js", i), "console.log('test');");
+        create_test_file(
+            temp_dir.path(),
+            &format!("test{}.js", i),
+            "console.log('test');",
+        );
     }
-    
+
     let param = FileSearchParam {
         path_pattern: "*.js".to_string(),
         pattern: "console.log($VAR)".to_string(),
@@ -158,15 +180,22 @@ async fn test_file_search_max_results_limit() {
     };
 
     let result = service.file_search(param).await.unwrap();
-    assert!(result.files.len() <= 3);
-    assert!(result.total_matches <= 3);
+    assert!(result.matches.len() <= 3);
+    assert!(
+        result
+            .matches
+            .iter()
+            .map(|f| f.matches.len())
+            .sum::<usize>()
+            <= 3
+    );
 }
 
 #[tokio::test]
 async fn test_search_with_strictness() {
     let (service, _temp_dir) = create_test_search_service();
     let code = "console.log( 'test' );"; // Extra spaces
-    
+
     // Test with smart strictness (should match)
     let param_smart = SearchParam {
         code: code.to_string(),
@@ -183,25 +212,22 @@ async fn test_search_with_strictness() {
 #[tokio::test]
 async fn test_search_with_selector() {
     let (service, _temp_dir) = create_test_search_service();
-    let code = r#"
-function test() {
-    console.log("inside function");
-}
-console.log("outside function");
-"#;
-    
+    // A bare method is not a valid standalone JavaScript pattern, so it is parsed
+    // inside `context` and `selector` picks the method node out of it.
+    let code = "class A { foo() { return 1 } }";
+
     let param = SearchParam {
         code: code.to_string(),
-        pattern: "console.log($VAR)".to_string(),
+        pattern: "foo() { $$$ }".to_string(),
         language: "javascript".to_string(),
-        selector: Some("function_declaration".to_string()),
+        context: Some("class A { foo() { $$$ } }".to_string()),
+        selector: Some("method_definition".to_string()),
         ..Default::default()
     };
 
     let result = service.search(param).await.unwrap();
-    // Should only match the console.log inside the function
     assert_eq!(result.matches.len(), 1);
-    assert!(result.matches[0].text.contains("inside function"));
+    assert_eq!(result.matches[0].text, "foo() { return 1 }");
 }
 
 #[tokio::test]
@@ -216,7 +242,7 @@ async fn test_search_invalid_language() {
 #[tokio::test]
 async fn test_file_search_no_files_found() {
     let (service, _temp_dir) = create_test_search_service();
-    
+
     let param = FileSearchParam {
         path_pattern: "*.nonexistent".to_string(),
         pattern: "test".to_string(),
@@ -225,6 +251,13 @@ async fn test_file_search_no_files_found() {
     };
 
     let result = service.file_search(param).await.unwrap();
-    assert_eq!(result.files.len(), 0);
-    assert_eq!(result.total_matches, 0);
+    assert_eq!(result.matches.len(), 0);
+    assert_eq!(
+        result
+            .matches
+            .iter()
+            .map(|f| f.matches.len())
+            .sum::<usize>(),
+        0
+    );
 }

@@ -1,5 +1,5 @@
 //! Tests for AstGrepService
-//! 
+//!
 //! This module contains unit tests that were originally embedded in the source files
 //! and have been moved here for better organization.
 
@@ -64,8 +64,11 @@ async fn test_replace_basic() {
     );
 
     let result = service.replace(param).await.unwrap();
-    assert_eq!(result.matches.len(), 1);
-    assert_eq!(result.new_code, "function greet() { console.warn(\"Hello\"); }");
+    assert_eq!(result.changes.len(), 1);
+    assert_eq!(
+        result.new_code,
+        "function greet() { console.warn(\"Hello\"); }"
+    );
 }
 
 #[tokio::test]
@@ -91,7 +94,7 @@ async fn test_generate_ast() {
     };
 
     let result = service.generate_ast(param).await.unwrap();
-    assert!(!result.ast_structure.is_empty());
+    assert!(!result.ast.is_empty());
     assert!(!result.node_kinds.is_empty());
 }
 
@@ -123,7 +126,7 @@ async fn test_multiple_matches() {
 #[tokio::test]
 async fn test_pattern_caching() {
     let service = AstGrepService::new();
-    
+
     // First search - should cache the pattern
     let param1 = SearchParam::new(
         "function test() { console.log('test'); }",
@@ -131,7 +134,7 @@ async fn test_pattern_caching() {
         "javascript",
     );
     let result1 = service.search(param1).await.unwrap();
-    
+
     // Second search with same pattern - should use cached pattern
     let param2 = SearchParam::new(
         "function another() { console.log('another'); }",
@@ -139,7 +142,7 @@ async fn test_pattern_caching() {
         "javascript",
     );
     let result2 = service.search(param2).await.unwrap();
-    
+
     assert_eq!(result1.matches.len(), 1);
     assert_eq!(result2.matches.len(), 1);
 }
@@ -147,23 +150,17 @@ async fn test_pattern_caching() {
 #[tokio::test]
 async fn test_custom_config() {
     use ast_grep_mcp::config::ServiceConfig;
-    
+
     let custom_config = ServiceConfig {
         max_file_size: 1024,
-        timeout_seconds: 10,
-        max_matches: 50,
-        enable_debug: true,
         pattern_cache_size: 500, // Smaller cache for testing
-        rules_directory: Some(PathBuf::from("test_rules")),
+        rules_directory: PathBuf::from("test_rules"),
+        ..Default::default()
     };
-    
+
     let service = AstGrepService::with_config(custom_config);
-    let param = SearchParam::new(
-        "console.log('test');",
-        "console.log($VAR)",
-        "javascript",
-    );
-    
+    let param = SearchParam::new("console.log('test');", "console.log($VAR)", "javascript");
+
     let result = service.search(param).await.unwrap();
     assert_eq!(result.matches.len(), 1);
 }
@@ -171,29 +168,29 @@ async fn test_custom_config() {
 #[tokio::test]
 async fn test_cache_eviction() {
     use ast_grep_mcp::config::ServiceConfig;
-    
+
     // Create service with very small cache
     let config = ServiceConfig {
         pattern_cache_size: 2, // Only 2 patterns max
         ..Default::default()
     };
     let service = AstGrepService::with_config(config);
-    
+
     // Add 3 different patterns, should evict the first
     let params = [
         ("pattern1", "javascript"),
-        ("pattern2", "javascript"), 
+        ("pattern2", "javascript"),
         ("pattern3", "javascript"),
     ];
-    
+
     for (pattern, lang) in params.iter() {
         let param = SearchParam::new("test code", pattern, lang);
         let _ = service.search(param).await; // May fail but that's ok for cache test
     }
-    
+
     // Verify cache has at most 2 entries
-    let cache = service.pattern_cache.lock().unwrap();
-    assert!(cache.len() <= 2);
+    let (used, _capacity) = service.get_cache_stats();
+    assert!(used <= 2);
 }
 
 #[tokio::test]
@@ -217,13 +214,13 @@ async fn test_search_with_context() {
 async fn test_service_initialization() {
     // Test default initialization
     let service1 = AstGrepService::new();
-    assert!(service1.get_debug_info().contains("AstGrepService"));
-    
+    assert_eq!(service1.get_cache_stats().0, 0);
+
     // Test custom config initialization
     let service2 = AstGrepService::with_config(ast_grep_mcp::config::ServiceConfig {
         max_file_size: 2048,
         pattern_cache_size: 1000,
         ..Default::default()
     });
-    assert!(service2.get_debug_info().contains("AstGrepService"));
+    assert_eq!(service2.get_cache_stats(), (0, 1000));
 }

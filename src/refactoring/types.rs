@@ -11,11 +11,11 @@ use std::collections::HashMap;
 pub struct RefactoringRequest {
     /// The ID of the refactoring to perform (e.g., "extract_method", "rename_symbol")
     pub refactoring_id: String,
-    
+
     /// Optional pattern example to override the default pattern
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern_example: Option<String>,
-    
+
     /// Options for the refactoring operation
     #[serde(skip_serializing_if = "Option::is_none")]
     pub options: Option<RefactoringOptions>,
@@ -27,35 +27,35 @@ pub struct RefactoringOptions {
     /// Name for extracted function/method
     #[serde(skip_serializing_if = "Option::is_none")]
     pub function_name: Option<String>,
-    
+
     /// Name for extracted variable
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variable_name: Option<String>,
-    
+
     /// Name for extracted class
     #[serde(skip_serializing_if = "Option::is_none")]
     pub class_name: Option<String>,
-    
+
     /// New name for rename operations
     #[serde(skip_serializing_if = "Option::is_none")]
     pub new_name: Option<String>,
-    
+
     /// Scope of the refactoring operation
     #[serde(default = "default_scope")]
     pub scope: RefactoringScope,
-    
+
     /// Whether to preview changes without applying them
     #[serde(default = "default_true")]
     pub preview: bool,
-    
+
     /// Maximum number of matches to process
     #[serde(default = "default_max_matches")]
     pub max_matches: usize,
-    
+
     /// Path pattern for file-based refactoring
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path_pattern: Option<String>,
-    
+
     /// Programming language
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
@@ -64,8 +64,10 @@ pub struct RefactoringOptions {
 /// Scope of refactoring operation
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
+#[derive(Default)]
 pub enum RefactoringScope {
     /// Apply to single file
+    #[default]
     File,
     /// Apply to directory and subdirectories
     Directory,
@@ -73,32 +75,26 @@ pub enum RefactoringScope {
     Project,
 }
 
-impl Default for RefactoringScope {
-    fn default() -> Self {
-        RefactoringScope::File
-    }
-}
-
 /// Response from a refactoring operation
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RefactoringResponse {
     /// Number of matches found for the pattern
     pub matches_found: usize,
-    
+
     /// Files that would be or were affected
     pub files_affected: Vec<String>,
-    
+
     /// Preview of changes (when preview=true or always in token-efficient mode)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changes_preview: Option<ChangesPreview>,
-    
+
     /// Whether changes were actually applied
     pub applied: bool,
-    
+
     /// Error message if refactoring failed
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    
+
     /// Warnings about potential issues
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warnings: Option<Vec<String>>,
@@ -109,10 +105,10 @@ pub struct RefactoringResponse {
 pub struct ChangesPreview {
     /// Total number of lines affected across all files
     pub total_lines_affected: usize,
-    
+
     /// Example transformation (one representative example)
     pub example_transformation: String,
-    
+
     /// Summary of changes by type
     #[serde(skip_serializing_if = "Option::is_none")]
     pub change_summary: Option<HashMap<String, usize>>,
@@ -123,36 +119,36 @@ pub struct ChangesPreview {
 pub struct RefactoringDefinition {
     /// Unique identifier for the refactoring
     pub id: String,
-    
+
     /// Human-readable name
     pub name: String,
-    
+
     /// Category of refactoring
     pub category: RefactoringCategory,
-    
+
     /// Description of what this refactoring does
     pub description: String,
-    
+
     /// Languages this refactoring supports
     pub supported_languages: Vec<String>,
-    
+
     /// Complexity level
     pub complexity: RefactoringComplexity,
-    
+
     /// Pattern definition
     pub pattern: PatternDefinition,
-    
+
     /// Transformation rules
     pub transform: TransformDefinition,
-    
+
     /// Variable extraction and scope analysis
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variables: Option<VariableDefinition>,
-    
+
     /// Preconditions that must be met
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preconditions: Option<Vec<Precondition>>,
-    
+
     /// Variants of this refactoring
     #[serde(skip_serializing_if = "Option::is_none")]
     pub variants: Option<Vec<RefactoringVariant>>,
@@ -182,7 +178,7 @@ pub enum RefactoringComplexity {
 pub struct PatternDefinition {
     /// The ast-grep pattern to match
     pub r#match: String,
-    
+
     /// Optional constraints on the pattern
     #[serde(skip_serializing_if = "Option::is_none")]
     pub constraints: Option<Vec<PatternConstraint>>,
@@ -202,34 +198,34 @@ pub struct PatternConstraint {
 pub enum ConstraintType {
     /// Pattern must have a specific identifier
     Has { identifier: String },
-    
+
     /// Pattern must be inside a specific context
     Inside { context: String },
-    
+
     /// Pattern must follow another pattern
     Follows { declaration: String },
-    
+
     /// Pattern must use a specific identifier
     Uses { identifier: String },
-    
+
     /// Identifier must have single assignment
     SingleAssignment { identifier: String },
-    
+
     /// Minimum number of parameters
     MinParams { count: usize },
-    
+
     /// Related parameters that should be grouped
     RelatedParams { params: Vec<String> },
-    
+
     /// Pattern must not match something
     Not { matches: String },
-    
+
     /// Pattern must match a specific kind
     Kind { kinds: Vec<String> },
-    
+
     /// Value must not be in list
     ValueNotIn { values: Vec<String> },
-    
+
     /// Pattern must not be in specific contexts
     NotIn { contexts: Vec<String> },
 }
@@ -239,15 +235,15 @@ pub enum ConstraintType {
 pub struct TransformDefinition {
     /// Replacement pattern
     pub replace: String,
-    
+
     /// Optional code extraction
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extract: Option<ExtractDefinition>,
-    
+
     /// Scope analysis requirements
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope_analysis: Option<Vec<ScopeAnalysis>>,
-    
+
     /// Update call sites (for certain refactorings)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update_calls: Option<UpdateCallsDefinition>,
@@ -258,10 +254,10 @@ pub struct TransformDefinition {
 pub struct ExtractDefinition {
     /// Type of extraction
     pub r#type: ExtractType,
-    
+
     /// Template for extracted code
     pub template: String,
-    
+
     /// Where to place extracted code
     pub placement: PlacementStrategy,
 }
@@ -303,7 +299,7 @@ pub enum ScopeAnalysis {
 pub struct UpdateCallsDefinition {
     /// Pattern to match call sites
     pub r#match: String,
-    
+
     /// Replacement for call sites
     pub replace: String,
 }
@@ -314,10 +310,10 @@ pub struct VariableDefinition {
     /// Variables to extract from pattern
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extract_from_pattern: Option<Vec<String>>,
-    
+
     /// Parameter handling strategy
     pub parameters: ParameterStrategy,
-    
+
     /// Return value handling
     pub return_values: ReturnValueStrategy,
 }
@@ -354,10 +350,10 @@ pub enum Precondition {
 pub struct RefactoringVariant {
     /// Variant identifier
     pub id: String,
-    
+
     /// Pattern for this variant
     pub pattern: PatternDefinition,
-    
+
     /// Transformation for this variant
     pub transform: TransformDefinition,
 }
@@ -367,13 +363,13 @@ pub struct RefactoringVariant {
 pub struct ValidateRefactoringRequest {
     /// The refactoring ID to validate
     pub refactoring_id: String,
-    
+
     /// Code to test the pattern against
     pub test_code: String,
-    
+
     /// Programming language
     pub language: String,
-    
+
     /// Optional custom pattern to test
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom_pattern: Option<String>,
@@ -384,14 +380,14 @@ pub struct ValidateRefactoringRequest {
 pub struct ValidateRefactoringResponse {
     /// Whether the pattern is valid
     pub is_valid: bool,
-    
+
     /// Matches found in test code
     pub matches: Vec<PatternMatch>,
-    
+
     /// Any parsing errors
     #[serde(skip_serializing_if = "Option::is_none")]
     pub errors: Option<Vec<String>>,
-    
+
     /// Expected transformation result
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_result: Option<String>,
@@ -402,13 +398,13 @@ pub struct ValidateRefactoringResponse {
 pub struct PatternMatch {
     /// Matched text
     pub text: String,
-    
+
     /// Start position
     pub start: Position,
-    
+
     /// End position
     pub end: Position,
-    
+
     /// Captured variables
     pub variables: HashMap<String, String>,
 }
@@ -418,7 +414,7 @@ pub struct PatternMatch {
 pub struct Position {
     /// Line number (0-based)
     pub line: usize,
-    
+
     /// Column number (0-based)
     pub column: usize,
 }
@@ -456,7 +452,7 @@ mod tests {
 
         let json = serde_json::to_string_pretty(&request).unwrap();
         let deserialized: RefactoringRequest = serde_json::from_str(&json).unwrap();
-        
+
         assert_eq!(request.refactoring_id, deserialized.refactoring_id);
         assert_eq!(request.pattern_example, deserialized.pattern_example);
     }

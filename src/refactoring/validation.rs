@@ -18,39 +18,85 @@ impl ValidationEngine {
     /// Create a new validation engine
     pub fn new() -> Self {
         let mut reserved_keywords = std::collections::HashMap::new();
-        
+
         // JavaScript/TypeScript reserved words
         let js_keywords: HashSet<String> = [
-            "break", "case", "catch", "class", "const", "continue", "debugger", "default",
-            "delete", "do", "else", "export", "extends", "finally", "for", "function",
-            "if", "import", "in", "instanceof", "let", "new", "return", "super", "switch",
-            "this", "throw", "try", "typeof", "var", "void", "while", "with", "yield",
-            "async", "await", "enum", "implements", "interface", "package", "private",
-            "protected", "public", "static"
-        ].iter().map(|&s| s.to_string()).collect();
-        
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "continue",
+            "debugger",
+            "default",
+            "delete",
+            "do",
+            "else",
+            "export",
+            "extends",
+            "finally",
+            "for",
+            "function",
+            "if",
+            "import",
+            "in",
+            "instanceof",
+            "let",
+            "new",
+            "return",
+            "super",
+            "switch",
+            "this",
+            "throw",
+            "try",
+            "typeof",
+            "var",
+            "void",
+            "while",
+            "with",
+            "yield",
+            "async",
+            "await",
+            "enum",
+            "implements",
+            "interface",
+            "package",
+            "private",
+            "protected",
+            "public",
+            "static",
+        ]
+        .iter()
+        .map(|&s| s.to_string())
+        .collect();
+
         reserved_keywords.insert("javascript".to_string(), js_keywords.clone());
         reserved_keywords.insert("typescript".to_string(), js_keywords);
 
         // Python reserved words
         let py_keywords: HashSet<String> = [
-            "False", "None", "True", "and", "as", "assert", "async", "await", "break",
-            "class", "continue", "def", "del", "elif", "else", "except", "finally",
-            "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal",
-            "not", "or", "pass", "raise", "return", "try", "while", "with", "yield"
-        ].iter().map(|&s| s.to_string()).collect();
-        
+            "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
+            "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
+            "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise",
+            "return", "try", "while", "with", "yield",
+        ]
+        .iter()
+        .map(|&s| s.to_string())
+        .collect();
+
         reserved_keywords.insert("python".to_string(), py_keywords);
 
         // Rust reserved words
         let rust_keywords: HashSet<String> = [
-            "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else",
-            "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop",
-            "match", "mod", "move", "mut", "pub", "ref", "return", "self", "Self",
-            "static", "struct", "super", "trait", "true", "type", "unsafe", "use",
-            "where", "while"
-        ].iter().map(|&s| s.to_string()).collect();
-        
+            "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
+            "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
+            "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super",
+            "trait", "true", "type", "unsafe", "use", "where", "while",
+        ]
+        .iter()
+        .map(|&s| s.to_string())
+        .collect();
+
         reserved_keywords.insert("rust".to_string(), rust_keywords);
 
         Self { reserved_keywords }
@@ -78,7 +124,10 @@ impl ValidationEngine {
                         name,
                         request,
                         search_results,
-                        definition.supported_languages.first().unwrap_or(&"javascript".to_string()),
+                        definition
+                            .supported_languages
+                            .first()
+                            .unwrap_or(&"javascript".to_string()),
                     )? {
                         warnings.push(warning);
                     }
@@ -147,24 +196,24 @@ impl ValidationEngine {
     ) -> Result<Option<String>, ServiceError> {
         // Get the actual name from request options
         let name = match &request.options {
-            Some(options) => {
-                options.function_name.as_ref()
-                    .or(options.variable_name.as_ref())
-                    .or(options.class_name.as_ref())
-                    .or(options.new_name.as_ref())
-            }
+            Some(options) => options
+                .function_name
+                .as_ref()
+                .or(options.variable_name.as_ref())
+                .or(options.class_name.as_ref())
+                .or(options.new_name.as_ref()),
             None => None,
         };
 
         if let Some(name) = name {
             // Check if it's a reserved keyword
-            if let Some(keywords) = self.reserved_keywords.get(language) {
-                if keywords.contains(name) {
-                    return Ok(Some(format!(
-                        "'{}' is a reserved keyword in {}",
-                        name, language
-                    )));
-                }
+            if let Some(keywords) = self.reserved_keywords.get(language)
+                && keywords.contains(name)
+            {
+                return Ok(Some(format!(
+                    "'{}' is a reserved keyword in {}",
+                    name, language
+                )));
             }
 
             // Check if the name already exists in any of the matched files
@@ -228,7 +277,7 @@ impl ValidationEngine {
         use ast_grep_language::SupportLang as Language;
 
         let pattern_str = custom_pattern.unwrap_or(&definition.pattern.r#match);
-        
+
         // Parse the test code
         let lang = match Language::from_str(language) {
             Ok(l) => l,
@@ -243,7 +292,7 @@ impl ValidationEngine {
         };
 
         let ast = AstGrep::new(test_code, lang);
-        
+
         // Try to create the pattern
         let pattern = match Pattern::try_new(pattern_str, lang) {
             Ok(p) => p,
@@ -262,7 +311,7 @@ impl ValidationEngine {
         for node_match in ast.root().find_all(pattern) {
             let start_pos = node_match.get_node().start_pos();
             let end_pos = node_match.get_node().end_pos();
-            
+
             matches.push(PatternMatch {
                 text: node_match.text().to_string(),
                 start: Position {
@@ -339,7 +388,7 @@ mod tests {
     fn test_check_no_side_effects() {
         let engine = ValidationEngine::new();
         let mut results = create_test_search_results();
-        
+
         // Test with side effect
         results.matches[0].matches[0].text = "data++".to_string();
         let warning = engine.check_no_side_effects("$EXPR", &results).unwrap();
@@ -356,7 +405,7 @@ mod tests {
     fn test_check_unique_name() {
         let engine = ValidationEngine::new();
         let results = create_test_search_results();
-        
+
         // Test with reserved keyword
         let request = RefactoringRequest {
             refactoring_id: "extract_variable".to_string(),
@@ -366,8 +415,10 @@ mod tests {
                 ..Default::default()
             }),
         };
-        
-        let warning = engine.check_unique_name("$NAME", &request, &results, "javascript").unwrap();
+
+        let warning = engine
+            .check_unique_name("$NAME", &request, &results, "javascript")
+            .unwrap();
         assert!(warning.is_some());
         assert!(warning.unwrap().contains("reserved keyword"));
 
@@ -380,8 +431,10 @@ mod tests {
                 ..Default::default()
             }),
         };
-        
-        let warning = engine.check_unique_name("$NAME", &request, &results, "javascript").unwrap();
+
+        let warning = engine
+            .check_unique_name("$NAME", &request, &results, "javascript")
+            .unwrap();
         assert!(warning.is_some());
         assert!(warning.unwrap().contains("already exists"));
 
@@ -394,8 +447,10 @@ mod tests {
                 ..Default::default()
             }),
         };
-        
-        let warning = engine.check_unique_name("$NAME", &request, &results, "javascript").unwrap();
+
+        let warning = engine
+            .check_unique_name("$NAME", &request, &results, "javascript")
+            .unwrap();
         assert!(warning.is_none());
     }
 
@@ -426,7 +481,7 @@ mod tests {
 
         let test_code = "console.log('hello'); console.log(data);";
         let response = engine.validate_pattern(&definition, test_code, "javascript", None);
-        
+
         assert!(response.is_valid);
         assert_eq!(response.matches.len(), 2);
         assert!(response.errors.is_none());

@@ -19,10 +19,9 @@ pub fn validate_path_within_roots(
                     } else {
                         std::env::current_dir().map(|cwd| cwd.join(path))
                     }
-                }) {
-                    if abs_path.starts_with(&canonical_root) {
-                        return Ok(abs_path);
-                    }
+                }) && abs_path.starts_with(&canonical_root)
+                {
+                    return Ok(abs_path);
                 }
             }
         }
@@ -87,10 +86,10 @@ pub fn resolve_path_pattern(
             let full_path = root.join(&validated_pattern);
             if let Ok(canonical) = full_path.canonicalize() {
                 // Double-check it's still within the root after canonicalization
-                if let Ok(canonical_root) = root.canonicalize() {
-                    if canonical.starts_with(&canonical_root) {
-                        resolved_paths.push(canonical);
-                    }
+                if let Ok(canonical_root) = root.canonicalize()
+                    && canonical.starts_with(&canonical_root)
+                {
+                    resolved_paths.push(canonical);
                 }
             }
         }

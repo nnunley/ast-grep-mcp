@@ -492,7 +492,7 @@ async fn run_cli_command(command: Commands, config: ServiceConfig) -> Result<()>
             println!("\nAST structure:");
             println!("{}", result.ast);
         }
-        
+
         Commands::AnalyzeRefactoring {
             language,
             fragment,
@@ -500,54 +500,68 @@ async fn run_cli_command(command: Commands, config: ServiceConfig) -> Result<()>
             file,
             fragment_lines,
         } => {
-            let (context_content, actual_fragment) = match (context, file, fragment_lines.as_ref()) {
+            let (context_content, actual_fragment) = match (context, file, fragment_lines.as_ref())
+            {
                 // Direct context provided
                 (Some(ctx), None, None) => (ctx, fragment.clone()),
-                
+
                 // File provided, use fragment as-is
                 (None, Some(file_path), None) => {
                     let content = std::fs::read_to_string(file_path)?;
                     (content, fragment.clone())
                 }
-                
+
                 // File provided with line range for fragment extraction
                 (None, Some(file_path), Some(line_range)) => {
                     let content = std::fs::read_to_string(file_path)?;
                     let lines: Vec<&str> = content.lines().collect();
-                    
+
                     // Parse line range (format: "start:end", 1-based inclusive)
                     let parts: Vec<&str> = line_range.split(':').collect();
                     if parts.len() != 2 {
                         anyhow::bail!("Line range must be in format 'start:end' (e.g., '10:15')");
                     }
-                    
-                    let start_line: usize = parts[0].parse()
+
+                    let start_line: usize = parts[0]
+                        .parse()
                         .map_err(|_| anyhow::anyhow!("Invalid start line number: {}", parts[0]))?;
-                    let end_line: usize = parts[1].parse()
+                    let end_line: usize = parts[1]
+                        .parse()
                         .map_err(|_| anyhow::anyhow!("Invalid end line number: {}", parts[1]))?;
-                    
+
                     if start_line == 0 || end_line == 0 {
                         anyhow::bail!("Line numbers must be 1-based (start from 1)");
                     }
-                    
+
                     if start_line > end_line {
-                        anyhow::bail!("Start line ({}) must be <= end line ({})", start_line, end_line);
+                        anyhow::bail!(
+                            "Start line ({}) must be <= end line ({})",
+                            start_line,
+                            end_line
+                        );
                     }
-                    
+
                     if end_line > lines.len() {
-                        anyhow::bail!("End line ({}) exceeds file length ({})", end_line, lines.len());
+                        anyhow::bail!(
+                            "End line ({}) exceeds file length ({})",
+                            end_line,
+                            lines.len()
+                        );
                     }
-                    
+
                     // Extract fragment from lines (convert to 0-based indexing)
                     let fragment_lines = &lines[(start_line - 1)..end_line];
                     let extracted_fragment = fragment_lines.join("\n");
-                    
-                    println!("📍 Extracted fragment from lines {}-{}:", start_line, end_line);
+
+                    println!(
+                        "📍 Extracted fragment from lines {}-{}:",
+                        start_line, end_line
+                    );
                     println!("   {}", extracted_fragment.replace('\n', "\\n"));
-                    
+
                     (content, extracted_fragment)
                 }
-                
+
                 // Invalid combinations
                 (Some(_), Some(_), _) => {
                     anyhow::bail!("Cannot specify both --context and --file");
@@ -559,39 +573,45 @@ async fn run_cli_command(command: Commands, config: ServiceConfig) -> Result<()>
                     anyhow::bail!("Must specify either --context or --file for full context");
                 }
             };
-            
+
             // Test our new refactoring analysis functionality
             use ast_grep_mcp::refactoring::capture_analysis::CaptureAnalysisEngine;
-            
+
             let engine = CaptureAnalysisEngine::new();
-            
+
             println!("\n=== Refactoring Analysis Results ===");
             println!("Language: {}", language);
             println!("Fragment: {}", actual_fragment);
             println!("Context length: {} characters", context_content.len());
-            
+
             match engine.analyze_capture_simple(&actual_fragment, &context_content, &language) {
                 Ok(analysis) => {
                     println!("\n📊 Analysis Results:");
-                    
+
                     // External reads (parameters needed)
                     println!("\n🔗 External Variables (Parameters):");
                     for var in &analysis.external_reads {
-                        println!("  - {} ({:?} from scope level {})", var.name, var.usage_type, var.scope_level);
+                        println!(
+                            "  - {} ({:?} from scope level {})",
+                            var.name, var.usage_type, var.scope_level
+                        );
                     }
-                    
+
                     // External writes (variables modified)
                     println!("\n✏️  External Writes (Modified Variables):");
                     for var in &analysis.external_writes {
-                        println!("  - {} ({:?} from scope level {})", var.name, var.usage_type, var.scope_level);
+                        println!(
+                            "  - {} ({:?} from scope level {})",
+                            var.name, var.usage_type, var.scope_level
+                        );
                     }
-                    
-                    // Internal declarations 
+
+                    // Internal declarations
                     println!("\n📋 Internal Declarations:");
                     for var in &analysis.internal_declarations {
                         println!("  - {} ({:?})", var.name, var.usage_type);
                     }
-                    
+
                     // Return values detected
                     println!("\n🔄 Return Values Detected:");
                     for ret in &analysis.return_values {
@@ -601,7 +621,7 @@ async fn run_cli_command(command: Commands, config: ServiceConfig) -> Result<()>
                             println!("  - {}", ret.expression);
                         }
                     }
-                    
+
                     // Suggested return strategy
                     println!("\n💡 Suggested Return Strategy:");
                     if let Some(ref strategy) = analysis.suggested_return {
@@ -626,7 +646,7 @@ async fn run_cli_command(command: Commands, config: ServiceConfig) -> Result<()>
                     } else {
                         println!("  None detected");
                     }
-                    
+
                     // Side effects
                     println!("\n⚡ Side Effects Detected:");
                     if analysis.side_effects.is_empty() {
@@ -662,10 +682,12 @@ async fn run_cli_command(command: Commands, config: ServiceConfig) -> Result<()>
                             }
                         }
                     }
-                    
+
                     // Suggested function signature
                     println!("\n🔧 Suggested Function Signature:");
-                    let params: Vec<String> = analysis.external_reads.iter()
+                    let params: Vec<String> = analysis
+                        .external_reads
+                        .iter()
                         .map(|var| var.name.clone())
                         .collect();
                     let params_str = if params.is_empty() {
@@ -673,26 +695,39 @@ async fn run_cli_command(command: Commands, config: ServiceConfig) -> Result<()>
                     } else {
                         params.join(", ")
                     };
-                    
+
                     match &analysis.suggested_return {
                         Some(ast_grep_mcp::refactoring::capture_analysis::ReturnStrategy::Void) => {
                             println!("  function extractedFunction({}) {{", params_str);
                             println!("    // {}", fragment.replace("\n", "\n    // "));
                             println!("  }}");
                         }
-                        Some(ast_grep_mcp::refactoring::capture_analysis::ReturnStrategy::Single { expression, .. }) => {
+                        Some(
+                            ast_grep_mcp::refactoring::capture_analysis::ReturnStrategy::Single {
+                                expression,
+                                ..
+                            },
+                        ) => {
                             println!("  function extractedFunction({}) {{", params_str);
                             println!("    // {}", fragment.replace("\n", "\n    // "));
                             println!("    return {};", expression);
                             println!("  }}");
                         }
-                        Some(ast_grep_mcp::refactoring::capture_analysis::ReturnStrategy::Multiple { values }) => {
+                        Some(
+                            ast_grep_mcp::refactoring::capture_analysis::ReturnStrategy::Multiple {
+                                values,
+                            },
+                        ) => {
                             println!("  function extractedFunction({}) {{", params_str);
                             println!("    // {}", fragment.replace("\n", "\n    // "));
                             println!("    return [{}];", values.join(", "));
                             println!("  }}");
                         }
-                        Some(ast_grep_mcp::refactoring::capture_analysis::ReturnStrategy::InPlace { modified_params }) => {
+                        Some(
+                            ast_grep_mcp::refactoring::capture_analysis::ReturnStrategy::InPlace {
+                                modified_params,
+                            },
+                        ) => {
                             println!("  function extractedFunction({}) {{", params_str);
                             println!("    // {}", fragment.replace("\n", "\n    // "));
                             println!("    // Modifies: [{}]", modified_params.join(", "));
@@ -704,7 +739,6 @@ async fn run_cli_command(command: Commands, config: ServiceConfig) -> Result<()>
                             println!("  }}");
                         }
                     }
-                    
                 }
                 Err(e) => {
                     println!("❌ Analysis failed: {}", e);

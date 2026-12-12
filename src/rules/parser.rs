@@ -71,12 +71,12 @@ pub fn validate_rule_config(content: &str) -> Result<Vec<String>, ServiceError> 
             }
 
             // Validate severity if present
-            if let Some(ref severity) = rule.severity {
-                if !matches!(severity.as_str(), "error" | "warning" | "info") {
-                    errors.push(format!(
-                        "Invalid severity '{severity}'. Must be 'error', 'warning', or 'info'"
-                    ));
-                }
+            if let Some(ref severity) = rule.severity
+                && !matches!(severity.as_str(), "error" | "warning" | "info")
+            {
+                errors.push(format!(
+                    "Invalid severity '{severity}'. Must be 'error', 'warning', or 'info'"
+                ));
             }
         }
         Err(e) => {
@@ -95,7 +95,6 @@ pub async fn validate_rule(param: RuleValidateParam) -> Result<RuleValidateResul
         // If rule is valid and test code is provided, test it
         match parse_rule_config(&param.rule_config) {
             Ok(rule) => {
-                let _test_code = param.test_code.unwrap();
                 let _lang = Language::from_str(&rule.language)
                     .map_err(|_| ServiceError::ParserError("Invalid language".to_string()))?;
 
@@ -132,4 +131,3 @@ fn has_valid_rule_condition(rule: &super::types::RuleObject) -> bool {
         || rule.not.is_some()
         || rule.matches.is_some()
 }
-

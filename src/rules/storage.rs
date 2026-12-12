@@ -86,16 +86,16 @@ impl RuleStorage {
                             // Apply filters
                             let mut include = true;
 
-                            if let Some(ref lang) = param.language {
-                                if rule.language != *lang {
-                                    include = false;
-                                }
+                            if let Some(ref lang) = param.language
+                                && rule.language != *lang
+                            {
+                                include = false;
                             }
 
-                            if let Some(ref severity) = param.severity {
-                                if rule.severity.as_ref() != Some(severity) {
-                                    include = false;
-                                }
+                            if let Some(ref severity) = param.severity
+                                && rule.severity.as_ref() != Some(severity)
+                            {
+                                include = false;
                             }
 
                             // NOTE: We currently deduplicate rules by ID (first wins)

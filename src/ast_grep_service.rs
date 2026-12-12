@@ -477,10 +477,11 @@ impl AstGrepService {
         param: AnalyzeRefactoringParam,
     ) -> Result<AnalyzeRefactoringResult, ServiceError> {
         use crate::refactoring::capture_analysis::CaptureAnalysisEngine;
-        
+
         let engine = CaptureAnalysisEngine::new();
-        let analysis = engine.analyze_capture_simple(&param.fragment, &param.context, &param.language)?;
-        
+        let analysis =
+            engine.analyze_capture_simple(&param.fragment, &param.context, &param.language)?;
+
         // Convert the analysis to MCP result format
         self.convert_to_mcp_analysis(analysis)
     }
@@ -492,13 +493,14 @@ impl AstGrepService {
         param: ExtractFunctionParam,
     ) -> Result<ExtractFunctionResult, ServiceError> {
         use crate::refactoring::capture_analysis::CaptureAnalysisEngine;
-        
+
         let engine = CaptureAnalysisEngine::new();
-        
+
         // First, analyze the fragment
-        let analysis = engine.analyze_capture_simple(&param.fragment, &param.context, &param.language)?;
+        let analysis =
+            engine.analyze_capture_simple(&param.fragment, &param.context, &param.language)?;
         let mcp_analysis = self.convert_to_mcp_analysis(analysis.clone())?;
-        
+
         // Generate the extracted function
         let extracted_function = self.generate_extracted_function(
             &param.function_name,
@@ -506,7 +508,7 @@ impl AstGrepService {
             &analysis,
             &param.language,
         )?;
-        
+
         // Generate the modified context with function call
         let modified_context = self.generate_modified_context(
             &param.context,
@@ -514,7 +516,7 @@ impl AstGrepService {
             &param.function_name,
             &analysis,
         )?;
-        
+
         Ok(ExtractFunctionResult {
             analysis: mcp_analysis,
             extracted_function,
@@ -995,21 +997,14 @@ impl AstGrepService {
         &self,
         analysis: crate::refactoring::capture_analysis::CaptureAnalysis,
     ) -> Result<AnalyzeRefactoringResult, ServiceError> {
-        use crate::types::{VariableUsageInfo, SideEffectInfo, ReturnValueInfo, ReturnStrategyInfo, FunctionSignatureInfo, ScopeAnalysisInfo};
+        use crate::types::{
+            FunctionSignatureInfo, ReturnStrategyInfo, ReturnValueInfo, ScopeAnalysisInfo,
+            SideEffectInfo, VariableUsageInfo,
+        };
         use std::collections::HashMap;
-        
-        let external_reads: Vec<VariableUsageInfo> = analysis.external_reads
-            .into_iter()
-            .map(|var| VariableUsageInfo {
-                name: var.name,
-                var_type: var.var_type,
-                usage_type: format!("{:?}", var.usage_type),
-                scope_level: var.scope_level,
-                first_usage_line: var.first_usage_line,
-            })
-            .collect();
-        
-        let external_writes: Vec<VariableUsageInfo> = analysis.external_writes
+
+        let external_reads: Vec<VariableUsageInfo> = analysis
+            .external_reads
             .into_iter()
             .map(|var| VariableUsageInfo {
                 name: var.name,
@@ -1020,7 +1015,8 @@ impl AstGrepService {
             })
             .collect();
 
-        let internal_declarations: Vec<VariableUsageInfo> = analysis.internal_declarations
+        let external_writes: Vec<VariableUsageInfo> = analysis
+            .external_writes
             .into_iter()
             .map(|var| VariableUsageInfo {
                 name: var.name,
@@ -1031,39 +1027,97 @@ impl AstGrepService {
             })
             .collect();
 
-        let side_effects: Vec<SideEffectInfo> = analysis.side_effects
+        let internal_declarations: Vec<VariableUsageInfo> = analysis
+            .internal_declarations
+            .into_iter()
+            .map(|var| VariableUsageInfo {
+                name: var.name,
+                var_type: var.var_type,
+                usage_type: format!("{:?}", var.usage_type),
+                scope_level: var.scope_level,
+                first_usage_line: var.first_usage_line,
+            })
+            .collect();
+
+        let side_effects: Vec<SideEffectInfo> = analysis
+            .side_effects
             .into_iter()
             .map(|effect| {
                 let (effect_type, description, target, details) = match effect {
-                    crate::refactoring::capture_analysis::SideEffect::FunctionCall { name, args } => {
+                    crate::refactoring::capture_analysis::SideEffect::FunctionCall {
+                        name,
+                        args,
+                    } => {
                         let mut details = HashMap::new();
                         details.insert("args".to_string(), args.join(", "));
-                        ("function_call".to_string(), format!("Function call to {name}"), Some(name), details)
-                    },
-                    crate::refactoring::capture_analysis::SideEffect::GlobalMutation { variable } => {
-                        ("global_mutation".to_string(), format!("Global variable mutation: {variable}"), Some(variable), HashMap::new())
-                    },
-                    crate::refactoring::capture_analysis::SideEffect::IOOperation { operation_type } => {
-                        ("io_operation".to_string(), format!("I/O operation: {operation_type}"), None, HashMap::new())
-                    },
-                    crate::refactoring::capture_analysis::SideEffect::StateModification { target } => {
-                        ("state_modification".to_string(), format!("State modification: {target}"), Some(target), HashMap::new())
-                    },
-                    crate::refactoring::capture_analysis::SideEffect::AsyncOperation { operation_type, target } => {
-                        ("async_operation".to_string(), format!("Async operation: {operation_type}"), target, HashMap::new())
-                    },
-                    crate::refactoring::capture_analysis::SideEffect::DOMManipulation { element, action } => {
+                        (
+                            "function_call".to_string(),
+                            format!("Function call to {name}"),
+                            Some(name),
+                            details,
+                        )
+                    }
+                    crate::refactoring::capture_analysis::SideEffect::GlobalMutation {
+                        variable,
+                    } => (
+                        "global_mutation".to_string(),
+                        format!("Global variable mutation: {variable}"),
+                        Some(variable),
+                        HashMap::new(),
+                    ),
+                    crate::refactoring::capture_analysis::SideEffect::IOOperation {
+                        operation_type,
+                    } => (
+                        "io_operation".to_string(),
+                        format!("I/O operation: {operation_type}"),
+                        None,
+                        HashMap::new(),
+                    ),
+                    crate::refactoring::capture_analysis::SideEffect::StateModification {
+                        target,
+                    } => (
+                        "state_modification".to_string(),
+                        format!("State modification: {target}"),
+                        Some(target),
+                        HashMap::new(),
+                    ),
+                    crate::refactoring::capture_analysis::SideEffect::AsyncOperation {
+                        operation_type,
+                        target,
+                    } => (
+                        "async_operation".to_string(),
+                        format!("Async operation: {operation_type}"),
+                        target,
+                        HashMap::new(),
+                    ),
+                    crate::refactoring::capture_analysis::SideEffect::DOMManipulation {
+                        element,
+                        action,
+                    } => {
                         let mut details = HashMap::new();
                         details.insert("action".to_string(), action);
-                        ("dom_manipulation".to_string(), format!("DOM manipulation on {element}"), Some(element), details)
-                    },
-                    crate::refactoring::capture_analysis::SideEffect::NetworkOperation { url, method } => {
+                        (
+                            "dom_manipulation".to_string(),
+                            format!("DOM manipulation on {element}"),
+                            Some(element),
+                            details,
+                        )
+                    }
+                    crate::refactoring::capture_analysis::SideEffect::NetworkOperation {
+                        url,
+                        method,
+                    } => {
                         let mut details = HashMap::new();
                         details.insert("method".to_string(), method);
-                        ("network_operation".to_string(), format!("Network operation: {url}"), Some(url), details)
-                    },
+                        (
+                            "network_operation".to_string(),
+                            format!("Network operation: {url}"),
+                            Some(url),
+                            details,
+                        )
+                    }
                 };
-                
+
                 SideEffectInfo {
                     effect_type,
                     description,
@@ -1073,7 +1127,8 @@ impl AstGrepService {
             })
             .collect();
 
-        let return_values: Vec<ReturnValueInfo> = analysis.return_values
+        let return_values: Vec<ReturnValueInfo> = analysis
+            .return_values
             .into_iter()
             .map(|ret| ReturnValueInfo {
                 expression: ret.expression,
@@ -1082,62 +1137,62 @@ impl AstGrepService {
             })
             .collect();
 
-        let suggested_return_strategy = analysis.suggested_return.map(|strategy| {
-            match strategy {
-                crate::refactoring::capture_analysis::ReturnStrategy::Single { expression, var_type } => {
-                    ReturnStrategyInfo {
-                        strategy_type: "single".to_string(),
-                        description: "Return a single value".to_string(),
-                        expression: Some(expression),
-                        values: None,
-                        modified_params: None,
-                        return_type: var_type,
-                    }
-                },
-                crate::refactoring::capture_analysis::ReturnStrategy::Multiple { values } => {
-                    ReturnStrategyInfo {
-                        strategy_type: "multiple".to_string(),
-                        description: "Return multiple values".to_string(),
-                        expression: None,
-                        values: Some(values),
-                        modified_params: None,
-                        return_type: None,
-                    }
-                },
-                crate::refactoring::capture_analysis::ReturnStrategy::InPlace { modified_params } => {
-                    ReturnStrategyInfo {
-                        strategy_type: "in_place".to_string(),
-                        description: "Modify parameters in place".to_string(),
-                        expression: None,
-                        values: None,
-                        modified_params: Some(modified_params),
-                        return_type: None,
-                    }
-                },
-                crate::refactoring::capture_analysis::ReturnStrategy::Void => {
-                    ReturnStrategyInfo {
-                        strategy_type: "void".to_string(),
-                        description: "No return value needed".to_string(),
-                        expression: None,
-                        values: None,
-                        modified_params: None,
-                        return_type: Some("void".to_string()),
-                    }
-                },
+        let suggested_return_strategy = analysis.suggested_return.map(|strategy| match strategy {
+            crate::refactoring::capture_analysis::ReturnStrategy::Single {
+                expression,
+                var_type,
+            } => ReturnStrategyInfo {
+                strategy_type: "single".to_string(),
+                description: "Return a single value".to_string(),
+                expression: Some(expression),
+                values: None,
+                modified_params: None,
+                return_type: var_type,
+            },
+            crate::refactoring::capture_analysis::ReturnStrategy::Multiple { values } => {
+                ReturnStrategyInfo {
+                    strategy_type: "multiple".to_string(),
+                    description: "Return multiple values".to_string(),
+                    expression: None,
+                    values: Some(values),
+                    modified_params: None,
+                    return_type: None,
+                }
             }
+            crate::refactoring::capture_analysis::ReturnStrategy::InPlace { modified_params } => {
+                ReturnStrategyInfo {
+                    strategy_type: "in_place".to_string(),
+                    description: "Modify parameters in place".to_string(),
+                    expression: None,
+                    values: None,
+                    modified_params: Some(modified_params),
+                    return_type: None,
+                }
+            }
+            crate::refactoring::capture_analysis::ReturnStrategy::Void => ReturnStrategyInfo {
+                strategy_type: "void".to_string(),
+                description: "No return value needed".to_string(),
+                expression: None,
+                values: None,
+                modified_params: None,
+                return_type: Some("void".to_string()),
+            },
         });
 
-        let parameters: Vec<String> = analysis.suggested_parameters
+        let parameters: Vec<String> = analysis
+            .suggested_parameters
             .into_iter()
-            .map(|param| if let Some(param_type) = param.param_type {
-                format!("{}: {}", param.name, param_type)
-            } else {
-                param.name
+            .map(|param| {
+                if let Some(param_type) = param.param_type {
+                    format!("{}: {}", param.name, param_type)
+                } else {
+                    param.name
+                }
             })
             .collect();
 
         let is_pure = side_effects.is_empty() && external_writes.is_empty();
-        
+
         let suggested_signature = FunctionSignatureInfo {
             name: "extracted_function".to_string(),
             parameters: parameters.clone(),
@@ -1158,10 +1213,10 @@ impl AstGrepService {
 
         let scope_info = ScopeAnalysisInfo {
             current_scope_type: "unknown".to_string(), // TODO: extract from analysis
-            scope_depth: 0, // TODO: extract from analysis
-            crosses_boundaries: false, // TODO: extract from analysis
-            violations: vec![], // TODO: extract from analysis
-            instance_members: vec![], // TODO: extract from analysis
+            scope_depth: 0,                            // TODO: extract from analysis
+            crosses_boundaries: false,                 // TODO: extract from analysis
+            violations: vec![],                        // TODO: extract from analysis
+            instance_members: vec![],                  // TODO: extract from analysis
         };
 
         Ok(AnalyzeRefactoringResult {
@@ -1184,12 +1239,14 @@ impl AstGrepService {
         analysis: &crate::refactoring::capture_analysis::CaptureAnalysis,
         language: &str,
     ) -> Result<String, ServiceError> {
-        let external_reads: Vec<String> = analysis.external_reads
+        let external_reads: Vec<String> = analysis
+            .external_reads
             .iter()
             .map(|var| var.name.clone())
             .collect();
-        
-        let external_writes: Vec<String> = analysis.external_writes
+
+        let external_writes: Vec<String> = analysis
+            .external_writes
             .iter()
             .map(|var| var.name.clone())
             .collect();
@@ -1207,9 +1264,11 @@ impl AstGrepService {
                 } else {
                     String::new()
                 };
-                
-                format!("function {function_name}({params}) {{\n    {fragment}{return_statement}\n}}")
-            },
+
+                format!(
+                    "function {function_name}({params}) {{\n    {fragment}{return_statement}\n}}"
+                )
+            }
             "python" => {
                 let params = external_reads.join(", ");
                 let return_statement = if !external_writes.is_empty() {
@@ -1221,24 +1280,34 @@ impl AstGrepService {
                 } else {
                     String::new()
                 };
-                
-                format!("def {function_name}({params}):\n    {}{return_statement}", 
-                       fragment.replace('\n', "\n    "))
-            },
+
+                format!(
+                    "def {function_name}({params}):\n    {}{return_statement}",
+                    fragment.replace('\n', "\n    ")
+                )
+            }
             "rust" => {
-                let params: Vec<String> = external_reads.iter()
+                let params: Vec<String> = external_reads
+                    .iter()
                     .map(|param| format!("{param}: &str")) // Simple type assumption
                     .collect();
                 let params_str = params.join(", ");
-                
+
                 let return_type = if external_writes.is_empty() {
                     String::new()
                 } else if external_writes.len() == 1 {
                     " -> String".to_string() // Simple return type
                 } else {
-                    format!(" -> ({})", external_writes.iter().map(|_| "String").collect::<Vec<_>>().join(", "))
+                    format!(
+                        " -> ({})",
+                        external_writes
+                            .iter()
+                            .map(|_| "String")
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
                 };
-                
+
                 let return_statement = if !external_writes.is_empty() {
                     if external_writes.len() == 1 {
                         format!("\n    {}", external_writes[0])
@@ -1248,9 +1317,11 @@ impl AstGrepService {
                 } else {
                     String::new()
                 };
-                
-                format!("fn {function_name}({params_str}){return_type} {{\n    {fragment}{return_statement}\n}}")
-            },
+
+                format!(
+                    "fn {function_name}({params_str}){return_type} {{\n    {fragment}{return_statement}\n}}"
+                )
+            }
             _ => {
                 // Generic format
                 let params = external_reads.join(", ");
@@ -1269,12 +1340,14 @@ impl AstGrepService {
         function_name: &str,
         analysis: &crate::refactoring::capture_analysis::CaptureAnalysis,
     ) -> Result<String, ServiceError> {
-        let external_reads: Vec<String> = analysis.external_reads
+        let external_reads: Vec<String> = analysis
+            .external_reads
             .iter()
             .map(|var| var.name.clone())
             .collect();
-        
-        let external_writes: Vec<String> = analysis.external_writes
+
+        let external_writes: Vec<String> = analysis
+            .external_writes
             .iter()
             .map(|var| var.name.clone())
             .collect();
@@ -1287,12 +1360,15 @@ impl AstGrepService {
             format!("{} = {function_name}({args});", external_writes[0])
         } else {
             // Handle multiple returns based on language conventions
-            format!("// TODO: Handle multiple return values: {}\n    {function_name}({args});", external_writes.join(", "))
+            format!(
+                "// TODO: Handle multiple return values: {}\n    {function_name}({args});",
+                external_writes.join(", ")
+            )
         };
 
         // Replace the fragment with the function call
         let modified_context = context.replace(fragment, &function_call);
-        
+
         Ok(modified_context)
     }
 
@@ -1303,13 +1379,16 @@ impl AstGrepService {
     ) -> Result<crate::refactoring::RefactoringResponse, ServiceError> {
         use crate::refactoring::RefactoringService;
         use std::sync::Arc;
-        
+
         let service = RefactoringService::new(
             Arc::new(self.search_service.clone()),
-            Arc::new(self.replace_service.clone())
-        ).map_err(|e| ServiceError::Internal(e.to_string()))?;
-        
-        service.refactor(param).await
+            Arc::new(self.replace_service.clone()),
+        )
+        .map_err(|e| ServiceError::Internal(e.to_string()))?;
+
+        service
+            .refactor(param)
+            .await
             .map_err(|e| ServiceError::AstAnalysisError {
                 message: e.to_string(),
                 code: "refactoring_failed".to_string(),
@@ -1326,13 +1405,16 @@ impl AstGrepService {
     ) -> Result<crate::refactoring::ValidateRefactoringResponse, ServiceError> {
         use crate::refactoring::RefactoringService;
         use std::sync::Arc;
-        
+
         let service = RefactoringService::new(
             Arc::new(self.search_service.clone()),
-            Arc::new(self.replace_service.clone())
-        ).map_err(|e| ServiceError::Internal(e.to_string()))?;
-        
-        service.validate_refactoring(param).await
+            Arc::new(self.replace_service.clone()),
+        )
+        .map_err(|e| ServiceError::Internal(e.to_string()))?;
+
+        service
+            .validate_refactoring(param)
+            .await
             .map_err(|e| ServiceError::AstAnalysisError {
                 message: e.to_string(),
                 code: "refactoring_validation_failed".to_string(),
@@ -1349,13 +1431,16 @@ impl AstGrepService {
     ) -> Result<Vec<crate::refactoring::RefactoringInfo>, ServiceError> {
         use crate::refactoring::RefactoringService;
         use std::sync::Arc;
-        
+
         let service = RefactoringService::new(
             Arc::new(self.search_service.clone()),
-            Arc::new(self.replace_service.clone())
-        ).map_err(|e| ServiceError::Internal(e.to_string()))?;
-        
-        service.list_refactorings().await
+            Arc::new(self.replace_service.clone()),
+        )
+        .map_err(|e| ServiceError::Internal(e.to_string()))?;
+
+        service
+            .list_refactorings()
+            .await
             .map_err(|e| ServiceError::AstAnalysisError {
                 message: e.to_string(),
                 code: "list_refactorings_failed".to_string(),
@@ -1372,13 +1457,16 @@ impl AstGrepService {
     ) -> Result<crate::refactoring::RefactoringDetails, ServiceError> {
         use crate::refactoring::RefactoringService;
         use std::sync::Arc;
-        
+
         let service = RefactoringService::new(
             Arc::new(self.search_service.clone()),
-            Arc::new(self.replace_service.clone())
-        ).map_err(|e| ServiceError::Internal(e.to_string()))?;
-        
-        service.get_refactoring_info(refactoring_id).await
+            Arc::new(self.replace_service.clone()),
+        )
+        .map_err(|e| ServiceError::Internal(e.to_string()))?;
+
+        service
+            .get_refactoring_info(refactoring_id)
+            .await
             .map_err(|e| ServiceError::AstAnalysisError {
                 message: e.to_string(),
                 code: "get_refactoring_info_failed".to_string(),
@@ -1388,4 +1476,3 @@ impl AstGrepService {
             })
     }
 }
-

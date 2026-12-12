@@ -7,12 +7,12 @@ mod yaml_parsing_tests {
     fn test_parse_extract_variable_yaml() {
         let content = fs::read_to_string("refactorings/extract_variable.yaml")
             .expect("Failed to read extract_variable.yaml");
-        
+
         println!("YAML content length: {}", content.len());
         println!("First 500 chars: {}", &content[..500.min(content.len())]);
-        
+
         let result: Result<RefactoringDefinition, _> = serde_yaml::from_str(&content);
-        
+
         match result {
             Ok(definition) => {
                 println!("Successfully parsed extract_variable:");
@@ -26,23 +26,23 @@ mod yaml_parsing_tests {
             }
         }
     }
-    
+
     #[test]
     fn test_parse_all_yaml_files() {
         let entries = fs::read_dir("refactorings").expect("Failed to read refactorings directory");
-        
+
         for entry in entries {
             let entry = entry.expect("Failed to read directory entry");
             let path = entry.path();
-            
+
             if path.extension().and_then(|s| s.to_str()) == Some("yaml") {
                 println!("Parsing: {:?}", path);
-                
+
                 let content = fs::read_to_string(&path)
-                    .expect(&format!("Failed to read {:?}", path));
-                
+                    .unwrap_or_else(|_| panic!("Failed to read {:?}", path));
+
                 let result: Result<RefactoringDefinition, _> = serde_yaml::from_str(&content);
-                
+
                 match result {
                     Ok(definition) => {
                         println!("  ✓ Successfully parsed: {}", definition.id);

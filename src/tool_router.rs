@@ -103,15 +103,15 @@ impl ToolRouter {
         }
         // Although SearchParam does not have path_pattern, an LLM might mistakenly pass it.
         // We check raw arguments to provide a more helpful error.
-        if let Some(args) = &request.arguments {
-            if args.contains_key("path_pattern") {
-                return Err(ErrorData::invalid_params(
-                    Cow::Borrowed(
-                        "The 'search' tool operates on code snippets and does not accept 'path_pattern'. If you intend to search across files, please use the 'file_search' tool.",
-                    ),
-                    None,
-                ));
-            }
+        if let Some(args) = &request.arguments
+            && args.contains_key("path_pattern")
+        {
+            return Err(ErrorData::invalid_params(
+                Cow::Borrowed(
+                    "The 'search' tool operates on code snippets and does not accept 'path_pattern'. If you intend to search across files, please use the 'file_search' tool.",
+                ),
+                None,
+            ));
         }
 
         let result = service.search(param).await.map_err(ErrorData::from)?;
@@ -136,15 +136,15 @@ impl ToolRouter {
         }
         // Although FileSearchParam does not have code, an LLM might mistakenly pass it.
         // We check raw arguments to provide a more helpful error.
-        if let Some(args) = &request.arguments {
-            if args.contains_key("code") {
-                return Err(ErrorData::invalid_params(
-                    Cow::Borrowed(
-                        "The 'file_search' tool operates on files and does not accept a 'code' parameter. If you intend to search a code snippet, please use the 'search' tool.",
-                    ),
-                    None,
-                ));
-            }
+        if let Some(args) = &request.arguments
+            && args.contains_key("code")
+        {
+            return Err(ErrorData::invalid_params(
+                Cow::Borrowed(
+                    "The 'file_search' tool operates on files and does not accept a 'code' parameter. If you intend to search a code snippet, please use the 'search' tool.",
+                ),
+                None,
+            ));
         }
 
         let result = service.file_search(param).await.map_err(ErrorData::from)?;
@@ -168,15 +168,15 @@ impl ToolRouter {
                 None,
             ));
         }
-        if let Some(args) = &request.arguments {
-            if args.contains_key("path_pattern") {
-                return Err(ErrorData::invalid_params(
-                    Cow::Borrowed(
-                        "The 'replace' tool operates on code snippets and does not accept 'path_pattern'. If you intend to replace across files, please use the 'file_replace' tool.",
-                    ),
-                    None,
-                ));
-            }
+        if let Some(args) = &request.arguments
+            && args.contains_key("path_pattern")
+        {
+            return Err(ErrorData::invalid_params(
+                Cow::Borrowed(
+                    "The 'replace' tool operates on code snippets and does not accept 'path_pattern'. If you intend to replace across files, please use the 'file_replace' tool.",
+                ),
+                None,
+            ));
         }
 
         let result = service.replace(param).await.map_err(ErrorData::from)?;
@@ -365,15 +365,19 @@ impl ToolRouter {
             .analyze_refactoring(param)
             .await
             .map_err(ErrorData::from)?;
-        
+
         let summary = format!(
             "Refactoring analysis complete: {} external reads, {} external writes, {} side effects detected. {} function.",
             result.external_reads.len(),
             result.external_writes.len(),
             result.side_effects.len(),
-            if result.suggested_signature.is_pure { "Pure" } else { "Impure" }
+            if result.suggested_signature.is_pure {
+                "Pure"
+            } else {
+                "Impure"
+            }
         );
-        
+
         Self::create_formatted_response(&result, summary)
     }
 
@@ -386,16 +390,24 @@ impl ToolRouter {
             .extract_function(param)
             .await
             .map_err(ErrorData::from)?;
-        
+
         let summary = format!(
             "Function extraction {}: {} external parameters, {} side effects. Generated function '{}' with {} analysis.",
-            if result.success { "successful" } else { "failed" },
+            if result.success {
+                "successful"
+            } else {
+                "failed"
+            },
             result.analysis.external_reads.len(),
             result.analysis.side_effects.len(),
             result.analysis.suggested_signature.name,
-            if result.analysis.suggested_signature.is_pure { "pure" } else { "impure" }
+            if result.analysis.suggested_signature.is_pure {
+                "pure"
+            } else {
+                "impure"
+            }
         );
-        
+
         Self::create_formatted_response(&result, summary)
     }
 
@@ -404,10 +416,7 @@ impl ToolRouter {
         request: CallToolRequestParam,
     ) -> Result<CallToolResult, ErrorData> {
         let param: crate::refactoring::RefactoringRequest = Self::parse_params(&request)?;
-        let result = service
-            .refactor(param)
-            .await
-            .map_err(ErrorData::from)?;
+        let result = service.refactor(param).await.map_err(ErrorData::from)?;
         let summary = format!(
             "Refactoring {}: {} matches in {} files{}",
             if result.applied { "applied" } else { "preview" },
@@ -444,9 +453,8 @@ impl ToolRouter {
         request: CallToolRequestParam,
     ) -> Result<CallToolResult, ErrorData> {
         // Parse optional filter parameters
-        let filters: Option<serde_json::Map<String, serde_json::Value>> = 
-            request.arguments.clone();
-        
+        let filters: Option<serde_json::Map<String, serde_json::Value>> = request.arguments.clone();
+
         let result = service
             .list_refactorings(filters)
             .await

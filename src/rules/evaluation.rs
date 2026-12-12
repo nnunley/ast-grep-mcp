@@ -786,4 +786,3 @@ impl RuleEvaluator {
         Ok(filtered_matches)
     }
 }
-

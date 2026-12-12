@@ -40,17 +40,17 @@ impl SearchService {
         cursor: Option<CursorParam>,
     ) -> Result<(Vec<(String, u64)>, Option<CursorResult>, usize), ServiceError> {
         // Early return if cursor indicates completion
-        if let Some(ref c) = cursor {
-            if c.is_complete {
-                return Ok((
-                    vec![],
-                    Some(CursorResult {
-                        last_file_path: String::new(),
-                        is_complete: true,
-                    }),
-                    0,
-                ));
-            }
+        if let Some(ref c) = cursor
+            && c.is_complete
+        {
+            return Ok((
+                vec![],
+                Some(CursorResult {
+                    last_file_path: String::new(),
+                    is_complete: true,
+                }),
+                0,
+            ));
         }
 
         let validated_pattern = validate_path_pattern(path_pattern)?;
@@ -227,10 +227,10 @@ impl SearchService {
         let mut files_processed_count = 0;
 
         for (path_str, file_size) in sorted_files.into_iter() {
-            if let Some(ref start_path) = cursor_filter {
-                if path_str.as_str() <= start_path.as_str() {
-                    continue;
-                }
+            if let Some(ref start_path) = cursor_filter
+                && path_str.as_str() <= start_path.as_str()
+            {
+                continue;
             }
 
             if files_processed_count >= max_results {
@@ -283,17 +283,17 @@ impl SearchService {
         param: FileSearchParam,
     ) -> Result<FileSearchResult, ServiceError> {
         // Early return if cursor indicates completion
-        if let Some(ref cursor) = param.cursor {
-            if cursor.is_complete {
-                return Ok(FileSearchResult {
-                    matches: vec![],
-                    next_cursor: Some(CursorResult {
-                        last_file_path: String::new(),
-                        is_complete: true,
-                    }),
-                    total_files_found: 0,
-                });
-            }
+        if let Some(ref cursor) = param.cursor
+            && cursor.is_complete
+        {
+            return Ok(FileSearchResult {
+                matches: vec![],
+                next_cursor: Some(CursorResult {
+                    last_file_path: String::new(),
+                    is_complete: true,
+                }),
+                total_files_found: 0,
+            });
         }
 
         let lang = Language::from_str(&param.language)
@@ -348,17 +348,17 @@ impl SearchService {
         param: RuleSearchParam,
     ) -> Result<FileSearchResult, ServiceError> {
         // Check if cursor indicates completion
-        if let Some(ref cursor) = param.cursor {
-            if cursor.is_complete {
-                return Ok(FileSearchResult {
-                    matches: vec![],
-                    next_cursor: Some(CursorResult {
-                        last_file_path: String::new(),
-                        is_complete: true,
-                    }),
-                    total_files_found: 0,
-                });
-            }
+        if let Some(ref cursor) = param.cursor
+            && cursor.is_complete
+        {
+            return Ok(FileSearchResult {
+                matches: vec![],
+                next_cursor: Some(CursorResult {
+                    last_file_path: String::new(),
+                    is_complete: true,
+                }),
+                total_files_found: 0,
+            });
         }
 
         let rule = parse_rule_config(&param.rule_config)?;
@@ -413,10 +413,10 @@ impl SearchService {
             .map_err(|e| ServiceError::Internal(format!("Failed to canonicalize path: {e}")))?;
 
         for root in &self.config.root_directories {
-            if let Ok(canonical_root) = root.canonicalize() {
-                if canonical_path.starts_with(&canonical_root) {
-                    return Ok(());
-                }
+            if let Ok(canonical_root) = root.canonicalize()
+                && canonical_path.starts_with(&canonical_root)
+            {
+                return Ok(());
             }
         }
 
@@ -425,4 +425,3 @@ impl SearchService {
         ))
     }
 }
-

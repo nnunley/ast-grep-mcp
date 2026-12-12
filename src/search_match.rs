@@ -63,7 +63,7 @@ impl<'a> SearchMatch<'a> {
     }
 
     /// Get the matched text
-    pub fn text(&self) -> Cow<str> {
+    pub fn text(&self) -> Cow<'_, str> {
         match self {
             SearchMatch::Native(n) => {
                 let text = n.get_node().text();
@@ -114,7 +114,7 @@ impl<'a> SearchMatch<'a> {
     }
 
     /// Get the node kind if this is a native match
-    pub fn kind(&self) -> Option<Cow<str>> {
+    pub fn kind(&self) -> Option<Cow<'_, str>> {
         self.get_node().map(|n| n.kind())
     }
 

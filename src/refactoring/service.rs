@@ -7,11 +7,11 @@ use super::engine::RefactoringEngine;
 use super::types::*;
 use super::validation::ValidationEngine;
 use crate::errors::ServiceError;
-use crate::search::SearchService;
 use crate::replace::ReplaceService;
+use crate::search::SearchService;
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
-use tracing::{debug, info, error};
-use serde::{Serialize, Deserialize};
+use tracing::{debug, error, info};
 
 /// Main refactoring service that handles MCP tool requests
 pub struct RefactoringService {
@@ -29,12 +29,9 @@ impl RefactoringService {
         // Load the default catalog
         let catalog = RefactoringCatalog::load_default()?;
         let catalog = Arc::new(RwLock::new(catalog));
-        
-        let engine = Arc::new(RefactoringEngine::new(
-            search_service,
-            replace_service,
-        ));
-        
+
+        let engine = Arc::new(RefactoringEngine::new(search_service, replace_service));
+
         let validation_engine = Arc::new(ValidationEngine::new());
 
         Ok(Self {
@@ -53,12 +50,9 @@ impl RefactoringService {
         let mut catalog = RefactoringCatalog::new(catalog_path);
         catalog.load_all()?;
         let catalog = Arc::new(RwLock::new(catalog));
-        
-        let engine = Arc::new(RefactoringEngine::new(
-            search_service,
-            replace_service,
-        ));
-        
+
+        let engine = Arc::new(RefactoringEngine::new(search_service, replace_service));
+
         let validation_engine = Arc::new(ValidationEngine::new());
 
         Ok(Self {
@@ -77,10 +71,10 @@ impl RefactoringService {
 
         // Get and validate the refactoring definition
         let definition = {
-            let catalog = self.catalog.read().map_err(|_| ServiceError::Internal(
-                "Failed to acquire catalog lock".to_string()
-            ))?;
-            
+            let catalog = self.catalog.read().map_err(|_| {
+                ServiceError::Internal("Failed to acquire catalog lock".to_string())
+            })?;
+
             catalog.validate_request(&request)?.clone()
         };
 
@@ -112,15 +106,18 @@ impl RefactoringService {
 
         // Get the refactoring definition
         let definition = {
-            let catalog = self.catalog.read().map_err(|_| ServiceError::Internal(
-                "Failed to acquire catalog lock".to_string()
-            ))?;
-            
+            let catalog = self.catalog.read().map_err(|_| {
+                ServiceError::Internal("Failed to acquire catalog lock".to_string())
+            })?;
+
             catalog
                 .get(&request.refactoring_id)
-                .ok_or_else(|| ServiceError::Internal(
-                    format!("Unknown refactoring ID: {}", request.refactoring_id)
-                ))?
+                .ok_or_else(|| {
+                    ServiceError::Internal(format!(
+                        "Unknown refactoring ID: {}",
+                        request.refactoring_id
+                    ))
+                })?
                 .clone()
         };
 
@@ -142,12 +139,13 @@ impl RefactoringService {
 
     /// List all available refactorings
     pub async fn list_refactorings(&self) -> Result<Vec<RefactoringInfo>, ServiceError> {
-        let catalog = self.catalog.read().map_err(|_| ServiceError::Internal(
-            "Failed to acquire catalog lock".to_string()
-        ))?;
+        let catalog = self
+            .catalog
+            .read()
+            .map_err(|_| ServiceError::Internal("Failed to acquire catalog lock".to_string()))?;
 
         let mut refactorings = Vec::new();
-        
+
         for id in catalog.list_ids() {
             if let Some(definition) = catalog.get(&id) {
                 refactorings.push(RefactoringInfo {
@@ -171,15 +169,14 @@ impl RefactoringService {
         &self,
         refactoring_id: &str,
     ) -> Result<RefactoringDetails, ServiceError> {
-        let catalog = self.catalog.read().map_err(|_| ServiceError::Internal(
-            "Failed to acquire catalog lock".to_string()
-        ))?;
+        let catalog = self
+            .catalog
+            .read()
+            .map_err(|_| ServiceError::Internal("Failed to acquire catalog lock".to_string()))?;
 
-        let definition = catalog
-            .get(refactoring_id)
-            .ok_or_else(|| ServiceError::Internal(
-                format!("Unknown refactoring ID: {}", refactoring_id)
-            ))?;
+        let definition = catalog.get(refactoring_id).ok_or_else(|| {
+            ServiceError::Internal(format!("Unknown refactoring ID: {}", refactoring_id))
+        })?;
 
         // Extract examples if available
         let examples = vec![]; // Would be extracted from YAML in full implementation
@@ -231,13 +228,13 @@ impl RefactoringService {
 
     /// Reload the refactoring catalog
     pub async fn reload_catalog(&self) -> Result<(), ServiceError> {
-        let mut catalog = self.catalog.write().map_err(|_| ServiceError::Internal(
-            "Failed to acquire catalog write lock".to_string()
-        ))?;
+        let mut catalog = self.catalog.write().map_err(|_| {
+            ServiceError::Internal("Failed to acquire catalog write lock".to_string())
+        })?;
 
-        catalog.load_all().map_err(|e| ServiceError::Internal(
-            format!("Failed to reload catalog: {}", e)
-        ))?;
+        catalog
+            .load_all()
+            .map_err(|e| ServiceError::Internal(format!("Failed to reload catalog: {}", e)))?;
 
         info!("Refactoring catalog reloaded successfully");
         Ok(())
@@ -284,8 +281,8 @@ pub struct RefactoringExample {
 mod tests {
     use super::*;
     use crate::config::ServiceConfig;
-    use tempfile::TempDir;
     use std::fs;
+    use tempfile::TempDir;
 
     fn create_test_services() -> (Arc<SearchService>, Arc<ReplaceService>) {
         let config = ServiceConfig::default();
@@ -322,7 +319,7 @@ transform:
     #[tokio::test]
     async fn test_service_creation() {
         let (search_service, replace_service) = create_test_services();
-        
+
         // Create temp directory with test refactoring
         let temp_dir = TempDir::new().unwrap();
         let refactorings_dir = temp_dir.path().join("refactorings");
@@ -330,7 +327,8 @@ transform:
         fs::write(
             refactorings_dir.join("test.yaml"),
             create_test_catalog_yaml(),
-        ).unwrap();
+        )
+        .unwrap();
 
         let service = RefactoringService::with_catalog_path(
             refactorings_dir,
@@ -344,7 +342,7 @@ transform:
     #[tokio::test]
     async fn test_list_refactorings() {
         let (search_service, replace_service) = create_test_services();
-        
+
         // Create temp directory with test refactoring
         let temp_dir = TempDir::new().unwrap();
         let refactorings_dir = temp_dir.path().join("refactorings");
@@ -352,13 +350,15 @@ transform:
         fs::write(
             refactorings_dir.join("test.yaml"),
             create_test_catalog_yaml(),
-        ).unwrap();
+        )
+        .unwrap();
 
         let service = RefactoringService::with_catalog_path(
             refactorings_dir,
             search_service,
             replace_service,
-        ).unwrap();
+        )
+        .unwrap();
 
         let refactorings = service.list_refactorings().await.unwrap();
         assert_eq!(refactorings.len(), 1);
@@ -368,7 +368,7 @@ transform:
     #[tokio::test]
     async fn test_get_refactoring_info() {
         let (search_service, replace_service) = create_test_services();
-        
+
         // Create temp directory with test refactoring
         let temp_dir = TempDir::new().unwrap();
         let refactorings_dir = temp_dir.path().join("refactorings");
@@ -376,13 +376,15 @@ transform:
         fs::write(
             refactorings_dir.join("test.yaml"),
             create_test_catalog_yaml(),
-        ).unwrap();
+        )
+        .unwrap();
 
         let service = RefactoringService::with_catalog_path(
             refactorings_dir,
             search_service,
             replace_service,
-        ).unwrap();
+        )
+        .unwrap();
 
         let info = service.get_refactoring_info("test_rename").await.unwrap();
         assert_eq!(info.id, "test_rename");
@@ -393,7 +395,7 @@ transform:
     #[tokio::test]
     async fn test_validate_refactoring() {
         let (search_service, replace_service) = create_test_services();
-        
+
         // Create temp directory with test refactoring
         let temp_dir = TempDir::new().unwrap();
         let refactorings_dir = temp_dir.path().join("refactorings");
@@ -401,13 +403,15 @@ transform:
         fs::write(
             refactorings_dir.join("test.yaml"),
             create_test_catalog_yaml(),
-        ).unwrap();
+        )
+        .unwrap();
 
         let service = RefactoringService::with_catalog_path(
             refactorings_dir,
             search_service,
             replace_service,
-        ).unwrap();
+        )
+        .unwrap();
 
         let request = ValidateRefactoringRequest {
             refactoring_id: "test_rename".to_string(),

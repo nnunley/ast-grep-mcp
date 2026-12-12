@@ -80,21 +80,21 @@ impl ReplaceService {
         &self,
         param: FileReplaceParam,
     ) -> Result<FileReplaceResult, ServiceError> {
-        if let Some(ref cursor) = param.cursor {
-            if cursor.is_complete {
-                return Ok(FileReplaceResult {
-                    file_results: vec![],
-                    summary_results: vec![],
-                    next_cursor: Some(CursorResult {
-                        last_file_path: String::new(),
-                        is_complete: true,
-                    }),
-                    total_files_found: 0,
-                    dry_run: param.dry_run,
-                    total_changes: 0,
-                    files_with_changes: 0,
-                });
-            }
+        if let Some(ref cursor) = param.cursor
+            && cursor.is_complete
+        {
+            return Ok(FileReplaceResult {
+                file_results: vec![],
+                summary_results: vec![],
+                next_cursor: Some(CursorResult {
+                    last_file_path: String::new(),
+                    is_complete: true,
+                }),
+                total_files_found: 0,
+                dry_run: param.dry_run,
+                total_changes: 0,
+                files_with_changes: 0,
+            });
         }
 
         let lang = Language::from_str(&param.language)
@@ -208,21 +208,21 @@ impl ReplaceService {
         param: RuleReplaceParam,
     ) -> Result<FileReplaceResult, ServiceError> {
         // Check if cursor indicates completion
-        if let Some(ref cursor) = param.cursor {
-            if cursor.is_complete {
-                return Ok(FileReplaceResult {
-                    file_results: vec![],
-                    summary_results: vec![],
-                    next_cursor: Some(CursorResult {
-                        last_file_path: String::new(),
-                        is_complete: true,
-                    }),
-                    total_files_found: 0,
-                    dry_run: param.dry_run,
-                    total_changes: 0,
-                    files_with_changes: 0,
-                });
-            }
+        if let Some(ref cursor) = param.cursor
+            && cursor.is_complete
+        {
+            return Ok(FileReplaceResult {
+                file_results: vec![],
+                summary_results: vec![],
+                next_cursor: Some(CursorResult {
+                    last_file_path: String::new(),
+                    is_complete: true,
+                }),
+                total_files_found: 0,
+                dry_run: param.dry_run,
+                total_changes: 0,
+                files_with_changes: 0,
+            });
         }
 
         let rule = parse_rule_config(&param.rule_config)?;
@@ -391,4 +391,3 @@ impl ReplaceService {
         }
     }
 }
-

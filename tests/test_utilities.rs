@@ -1,13 +1,13 @@
 //! Common test utilities
-//! 
+//!
 //! This module contains shared test utilities and helper functions that were
 //! originally scattered across different test files.
 
-use ast_grep_mcp::search::SearchService;
-use ast_grep_mcp::replace::ReplaceService;
 use ast_grep_mcp::config::ServiceConfig;
 use ast_grep_mcp::pattern::PatternMatcher;
+use ast_grep_mcp::replace::ReplaceService;
 use ast_grep_mcp::rules::RuleEvaluator;
+use ast_grep_mcp::search::SearchService;
 use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
@@ -151,7 +151,7 @@ pub fn create_test_project(temp_dir: &Path) {
     create_test_file(temp_dir, "src/utils.ts", sample_typescript_code());
     create_test_file(temp_dir, "src/helper.py", sample_python_code());
     create_test_file(temp_dir, "src/lib.rs", sample_rust_code());
-    
+
     // Create some test files
     create_test_file(
         temp_dir,
@@ -160,10 +160,10 @@ pub fn create_test_project(temp_dir: &Path) {
     );
     create_test_file(
         temp_dir,
-        "tests/test2.js", 
+        "tests/test2.js",
         "console.log('test2'); console.error('error2');",
     );
-    
+
     // Create examples
     create_test_file(
         temp_dir,
@@ -179,7 +179,7 @@ pub fn assert_search_matches(
     expected_text_contains: Option<&str>,
 ) {
     assert_eq!(result.matches.len(), expected_count);
-    
+
     if let Some(text) = expected_text_contains {
         assert!(result.matches.iter().any(|m| m.text.contains(text)));
     }
@@ -192,7 +192,7 @@ pub fn assert_replace_result(
     new_code_contains: Option<&str>,
 ) {
     assert_eq!(result.changes.len(), expected_changes);
-    
+
     if let Some(text) = new_code_contains {
         assert!(result.new_code.contains(text));
     }
@@ -203,14 +203,14 @@ pub mod patterns {
     pub const CONSOLE_LOG: &str = "console.log($VAR)";
     pub const CONSOLE_WARN: &str = "console.warn($VAR)";
     pub const CONSOLE_ERROR: &str = "console.error($VAR)";
-    
+
     pub const FUNCTION_DECLARATION: &str = "function $NAME($PARAMS) { $BODY }";
     pub const ARROW_FUNCTION: &str = "($PARAMS) => { $BODY }";
     pub const CONST_ARROW_FUNCTION: &str = "const $NAME = ($PARAMS) => { $BODY }";
-    
+
     pub const PYTHON_FUNCTION: &str = "def $NAME($PARAMS): $BODY";
     pub const PYTHON_PRINT: &str = "print($VAR)";
-    
+
     pub const RUST_FUNCTION: &str = "fn $NAME($PARAMS) -> $TYPE { $BODY }";
     pub const RUST_PRINTLN: &str = "println!($VAR)";
 }
@@ -219,14 +219,11 @@ pub mod patterns {
 pub mod replacements {
     pub const CONSOLE_LOG_TO_WARN: (&str, &str) = ("console.log($VAR)", "console.warn($VAR)");
     pub const CONSOLE_LOG_TO_ERROR: (&str, &str) = ("console.log($VAR)", "console.error($VAR)");
-    
+
     pub const FUNCTION_TO_ARROW: (&str, &str) = (
         "function $NAME($PARAMS) { $BODY }",
         "const $NAME = ($PARAMS) => { $BODY }",
     );
-    
-    pub const PYTHON_PRINT_TO_LOG: (&str, &str) = (
-        "print($VAR)",
-        "logging.info($VAR)",
-    );
+
+    pub const PYTHON_PRINT_TO_LOG: (&str, &str) = ("print($VAR)", "logging.info($VAR)");
 }

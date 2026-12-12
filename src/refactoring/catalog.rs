@@ -109,24 +109,22 @@ impl RefactoringCatalog {
         &self,
         request: &RefactoringRequest,
     ) -> Result<&RefactoringDefinition, ServiceError> {
-        let definition = self
-            .get(&request.refactoring_id)
-            .ok_or_else(|| ServiceError::Internal(
-                format!("Unknown refactoring ID: {}", request.refactoring_id)
-            ))?;
+        let definition = self.get(&request.refactoring_id).ok_or_else(|| {
+            ServiceError::Internal(format!(
+                "Unknown refactoring ID: {}",
+                request.refactoring_id
+            ))
+        })?;
 
         // Validate language support if specified
-        if let Some(ref options) = request.options {
-            if let Some(ref language) = options.language {
-                if !definition.supported_languages.contains(language) {
-                    return Err(ServiceError::Internal(
-                        format!(
-                            "Refactoring '{}' does not support language: {}",
-                            request.refactoring_id, language
-                        )
-                    ));
-                }
-            }
+        if let Some(ref options) = request.options
+            && let Some(ref language) = options.language
+            && !definition.supported_languages.contains(language)
+        {
+            return Err(ServiceError::Internal(format!(
+                "Refactoring '{}' does not support language: {}",
+                request.refactoring_id, language
+            )));
         }
 
         // Validate required options based on refactoring type
@@ -135,31 +133,28 @@ impl RefactoringCatalog {
                 "extract_method" | "extract_function" => {
                     if options.function_name.is_none() {
                         return Err(ServiceError::Internal(
-                            "extract_method requires function_name in options".to_string()
+                            "extract_method requires function_name in options".to_string(),
                         ));
                     }
                 }
                 "extract_variable" => {
                     if options.variable_name.is_none() {
                         return Err(ServiceError::Internal(
-                            "extract_variable requires variable_name in options"
-                                .to_string()
+                            "extract_variable requires variable_name in options".to_string(),
                         ));
                     }
                 }
                 "rename_symbol" => {
                     if options.new_name.is_none() {
                         return Err(ServiceError::Internal(
-                            "rename_symbol requires new_name in options".to_string()
+                            "rename_symbol requires new_name in options".to_string(),
                         ));
                     }
                 }
-                "extract_class" => {
-                    if options.class_name.is_none() {
-                        return Err(ServiceError::Internal(
-                            "extract_class requires class_name in options".to_string()
-                        ));
-                    }
+                "extract_class" if options.class_name.is_none() => {
+                    return Err(ServiceError::Internal(
+                        "extract_class requires class_name in options".to_string(),
+                    ));
                 }
                 _ => {}
             }
@@ -170,15 +165,15 @@ impl RefactoringCatalog {
 
     /// Get a summary of the catalog for display
     pub fn summary(&self) -> String {
-        let mut summary = format!("Refactoring Catalog: {} definitions\n", self.refactorings.len());
-        
+        let mut summary = format!(
+            "Refactoring Catalog: {} definitions\n",
+            self.refactorings.len()
+        );
+
         // Group by category
         let mut by_category: HashMap<RefactoringCategory, Vec<&str>> = HashMap::new();
         for (id, def) in &self.refactorings {
-            by_category
-                .entry(def.category)
-                .or_default()
-                .push(id);
+            by_category.entry(def.category).or_default().push(id);
         }
 
         for (category, ids) in by_category {
