@@ -539,7 +539,7 @@ async fn test_every_listed_tool_is_routed() {
     let service = AstGrepService::new();
     for tool in ToolService::list_tools().tools {
         let request = CallToolRequestParams::new(tool.name.to_string());
-        if let Err(err) = ToolRouter::route_tool_call(&service, request).await {
+        if let Err(err) = ToolRouter::route_tool_call(&service, request, true).await {
             assert!(
                 !err.message.contains("Unknown tool"),
                 "tool `{}` is listed but not routed",

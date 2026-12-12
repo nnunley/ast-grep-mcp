@@ -579,6 +579,14 @@ impl AstGrepService {
     }
 }
 
+/// Resource links in tool results arrived in MCP protocol 2025-06-18; an older client may
+/// reject a result that carries them. An unknown version counts as unsupported.
+fn links_supported(context: &RequestContext<RoleServer>) -> bool {
+    context
+        .protocol_version()
+        .is_some_and(|version| version >= rmcp::model::ProtocolVersion::V_2025_06_18)
+}
+
 impl ServerHandler for AstGrepService {
     fn get_info(&self) -> InitializeResult {
         InitializeResult::new(
@@ -641,17 +649,17 @@ impl ServerHandler for AstGrepService {
         Ok(crate::tools::ToolService::list_tools())
     }
 
-    #[tracing::instrument(skip(self, request, _context), fields(tool_name = %request.name))]
+    #[tracing::instrument(skip(self, request, context), fields(tool_name = %request.name))]
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
         // file_search and list_languages have custom response formatting
         let result = match request.name.as_ref() {
             "file_search" => self.handle_file_search_with_optimization(request).await,
             "list_languages" => self.handle_list_languages_tool(request).await,
-            _ => ToolRouter::route_tool_call(self, request).await,
+            _ => ToolRouter::route_tool_call(self, request, links_supported(&context)).await,
         };
         // A failure the caller can act on (bad pattern, unknown language, path outside the
         // roots) goes back as a tool result so the model reads the message. Malformed

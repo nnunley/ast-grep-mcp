@@ -216,7 +216,8 @@ impl ResponseFormatter {
     }
 
     /// Format a file replace result with a readable summary
-    pub fn format_file_replace_result(result: &FileReplaceResult) -> String {
+    /// `links` says whether the response also carries one resource link per previewed file.
+    pub fn format_file_replace_result(result: &FileReplaceResult, links: bool) -> String {
         if result.total_changes == 0 {
             return format!(
                 "🔄 **No changes made**\n\nThe pattern did not match anything in the {} file(s) examined.{}",
@@ -240,8 +241,11 @@ impl ResponseFormatter {
         };
 
         let mut summary = match (&result.preview_id, result.dry_run) {
-            (Some(id), true) => format!(
+            (Some(id), true) if links => format!(
                 "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nPreview `{id}`: read the linked resources for each file's diff, then call again with `preview_id: \"{id}\"` to apply exactly this preview.\n"
+            ),
+            (Some(id), true) => format!(
+                "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nPreview `{id}`: if your client supports resources, read `ast-grep://preview/{id}/{{n}}` with resources/read for file n's diff (n counts from 0); otherwise rely on the inline samples. Then call again with `preview_id: \"{id}\"` to apply exactly this preview.\n"
             ),
             (None, true) => format!(
                 "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nCall again with `dry_run: false` to apply.\n"

@@ -225,7 +225,7 @@ fn preview_result(dry_run: bool) -> FileReplaceResult {
 
 #[test]
 fn test_file_replace_summary_mentions_preview_id() {
-    let summary = ResponseFormatter::format_file_replace_result(&preview_result(true));
+    let summary = ResponseFormatter::format_file_replace_result(&preview_result(true), true);
     assert!(summary.contains("Preview `abc123`"), "{summary}");
     assert!(summary.contains("preview_id: \"abc123\""), "{summary}");
     assert!(!summary.contains("dry_run: false"), "{summary}");
@@ -239,7 +239,7 @@ fn test_file_replace_summary_mentions_size_limit_and_skips() {
         file_path: "big.js".to_string(),
         stored_bytes: 20_000_000,
     }];
-    let summary = ResponseFormatter::format_file_replace_result(&result);
+    let summary = ResponseFormatter::format_file_replace_result(&result, true);
     assert!(
         summary.contains("This page stopped at the 16 MiB preview limit; pass `next_cursor` as `cursor` for the rest."),
         "{summary}"
@@ -256,7 +256,7 @@ fn test_file_replace_summary_mentions_size_limit_and_skips() {
 
 #[test]
 fn test_file_replace_summary_for_applied_preview() {
-    let summary = ResponseFormatter::format_file_replace_result(&preview_result(false));
+    let summary = ResponseFormatter::format_file_replace_result(&preview_result(false), true);
     assert!(summary.contains("Applied preview `abc123`."), "{summary}");
     assert!(!summary.contains("call again"), "{summary}");
 }
@@ -276,7 +276,7 @@ fn summary_row(lines_changed: usize) -> FileSummaryResult {
 fn test_file_replace_summary_with_preview_drops_summary_mode_line() {
     let mut result = preview_result(true);
     result.summary_results = vec![summary_row(0)];
-    let summary = ResponseFormatter::format_file_replace_result(&result);
+    let summary = ResponseFormatter::format_file_replace_result(&result, true);
     assert!(!summary.contains("Summary mode"), "{summary}");
     assert!(!summary.contains("on 0 lines"), "{summary}");
     assert!(summary.contains("2 changes"), "{summary}");
@@ -287,8 +287,20 @@ fn test_file_replace_summary_without_preview_keeps_summary_mode_and_lines() {
     let mut result = preview_result(true);
     result.preview_id = None;
     result.summary_results = vec![summary_row(3), summary_row(0)];
-    let summary = ResponseFormatter::format_file_replace_result(&result);
+    let summary = ResponseFormatter::format_file_replace_result(&result, true);
     assert!(summary.contains("Summary mode"), "{summary}");
     assert!(summary.contains("2 changes on 3 lines"), "{summary}");
     assert!(!summary.contains("on 0 lines"), "{summary}");
+}
+
+#[test]
+fn test_file_replace_summary_without_links_points_at_resource_uris() {
+    let summary = ResponseFormatter::format_file_replace_result(&preview_result(true), false);
+    assert!(!summary.contains("linked resources"), "{summary}");
+    assert!(
+        summary.contains("ast-grep://preview/abc123/{n}"),
+        "{summary}"
+    );
+    assert!(summary.contains("inline samples"), "{summary}");
+    assert!(summary.contains("preview_id: \"abc123\""), "{summary}");
 }

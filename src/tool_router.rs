@@ -44,14 +44,17 @@ impl ToolRouter {
             .map_err(|e| ErrorData::internal_error(Cow::Owned(e.to_string()), None))
     }
 
-    /// Formatted replace response, plus one resource link per file of a dry run's stored preview.
+    /// Formatted replace response, plus one resource link per file of a dry run's stored
+    /// preview when `links_supported` (resource links need protocol 2025-06-18 or later).
     fn replace_response(
         service: &AstGrepService,
         result: &FileReplaceResult,
-        summary: String,
+        links_supported: bool,
     ) -> Result<CallToolResult, ErrorData> {
+        let summary = ResponseFormatter::format_file_replace_result(result, links_supported);
         let mut response = Self::create_formatted_response(result, summary)?;
-        if let Some(id) = result.preview_id.as_deref().filter(|_| result.dry_run)
+        if links_supported
+            && let Some(id) = result.preview_id.as_deref().filter(|_| result.dry_run)
             && let Some(preview) = service.previews().get(id)
         {
             for (n, file) in preview.files.iter().enumerate() {
@@ -69,6 +72,7 @@ impl ToolRouter {
     pub async fn route_tool_call(
         service: &AstGrepService,
         request: CallToolRequestParams,
+        links_supported: bool,
     ) -> Result<CallToolResult, ErrorData> {
         match request.name.as_ref() {
             // Search operations
@@ -77,11 +81,11 @@ impl ToolRouter {
 
             // Replace operations
             "replace" => Self::handle_replace(service, request).await,
-            "file_replace" => Self::handle_file_replace(service, request).await,
+            "file_replace" => Self::handle_file_replace(service, request, links_supported).await,
 
             // Rule operations
             "rule_search" => Self::handle_rule_search(service, request).await,
-            "rule_replace" => Self::handle_rule_replace(service, request).await,
+            "rule_replace" => Self::handle_rule_replace(service, request, links_supported).await,
             "create_rule" => Self::handle_create_rule(service, request).await,
             "get_rule" => Self::handle_get_rule(service, request).await,
             "list_rules" => Self::handle_list_rules(service, request).await,
@@ -233,6 +237,7 @@ impl ToolRouter {
     async fn handle_file_replace(
         service: &AstGrepService,
         request: CallToolRequestParams,
+        links_supported: bool,
     ) -> Result<CallToolResult, ErrorData> {
         let param: FileReplaceParam = Self::parse_params(&request)?;
         Self::reject_dry_run_apply(&request)?;
@@ -277,8 +282,7 @@ impl ToolRouter {
         }
 
         let result = service.file_replace(param).await.map_err(ErrorData::from)?;
-        let summary = ResponseFormatter::format_file_replace_result(&result);
-        Self::replace_response(service, &result, summary)
+        Self::replace_response(service, &result, links_supported)
     }
 
     // Rule operations
@@ -295,6 +299,7 @@ impl ToolRouter {
     async fn handle_rule_replace(
         service: &AstGrepService,
         request: CallToolRequestParams,
+        links_supported: bool,
     ) -> Result<CallToolResult, ErrorData> {
         let param: RuleReplaceParam = Self::parse_params(&request)?;
         Self::reject_dry_run_apply(&request)?;
@@ -305,8 +310,7 @@ impl ToolRouter {
             ));
         }
         let result = service.rule_replace(param).await.map_err(ErrorData::from)?;
-        let summary = ResponseFormatter::format_file_replace_result(&result);
-        Self::replace_response(service, &result, summary)
+        Self::replace_response(service, &result, links_supported)
     }
 
     async fn handle_create_rule(

@@ -424,14 +424,71 @@ async fn test_failed_write_restores_and_keeps_preview() {
     assert!(service.previews().get(&id).is_some());
 }
 
+async fn route_with_links(
+    service: &AstGrepService,
+    tool: &str,
+    args: serde_json::Value,
+    links_supported: bool,
+) -> Result<rmcp::model::CallToolResult, rmcp::model::ErrorData> {
+    let request = rmcp::model::CallToolRequestParams::new(tool.to_string())
+        .with_arguments(args.as_object().unwrap().clone());
+    ast_grep_mcp::tool_router::ToolRouter::route_tool_call(service, request, links_supported).await
+}
+
 async fn route(
     service: &AstGrepService,
     tool: &str,
     args: serde_json::Value,
 ) -> Result<rmcp::model::CallToolResult, rmcp::model::ErrorData> {
-    let request = rmcp::model::CallToolRequestParams::new(tool.to_string())
-        .with_arguments(args.as_object().unwrap().clone());
-    ast_grep_mcp::tool_router::ToolRouter::route_tool_call(service, request).await
+    route_with_links(service, tool, args, true).await
+}
+
+fn link_count(result: &rmcp::model::CallToolResult) -> usize {
+    result
+        .content
+        .iter()
+        .filter(|c| c.as_resource_link().is_some())
+        .count()
+}
+
+fn first_text(result: &rmcp::model::CallToolResult) -> String {
+    result.content[0].as_text().unwrap().text.clone()
+}
+
+#[tokio::test]
+async fn test_dry_run_links_only_when_supported() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.js"), "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let args = serde_json::json!({
+        "path_pattern": "**/*.js",
+        "pattern": "console.log($A)",
+        "replacement": "logger.debug($A)",
+        "language": "javascript",
+    });
+
+    let with = route_with_links(&service, "file_replace", args.clone(), true)
+        .await
+        .unwrap();
+    let without = route_with_links(&service, "file_replace", args, false)
+        .await
+        .unwrap();
+
+    assert_eq!(link_count(&with), 1);
+    assert!(first_text(&with).contains("read the linked resources"));
+    assert_eq!(link_count(&without), 0);
+    let text = first_text(&without);
+    assert!(!text.contains("linked resources"), "{text}");
+    assert!(text.contains("ast-grep://preview/"), "{text}");
+    assert!(text.contains("resources/read"), "{text}");
+    // The preview is still stored and reported in the JSON block.
+    let json = without
+        .content
+        .iter()
+        .filter_map(|c| c.as_text())
+        .find(|t| t.text.starts_with('{'))
+        .expect("json block");
+    assert!(json.text.contains("\"preview_id\""), "{}", json.text);
 }
 
 #[tokio::test]
