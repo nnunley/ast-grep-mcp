@@ -1,6 +1,6 @@
 use crate::config::ServiceConfig;
 use crate::errors::ServiceError;
-use crate::pattern::PatternMatcher;
+use crate::pattern::{MatchOptions, PatternMatcher};
 use crate::rules::{RuleEvaluator, RuleReplaceParam, RuleSearchParam, parse_rule_config};
 use crate::search::SearchService;
 use crate::types::*;
@@ -39,15 +39,17 @@ impl ReplaceService {
 
     pub async fn replace(&self, param: ReplaceParam) -> Result<ReplaceResult, ServiceError> {
         let lang = Language::from_str(&param.language)
-            .map_err(|_| ServiceError::Internal("Failed to parse language".to_string()))?;
+            .map_err(|_| ServiceError::unsupported_language(&param.language))?;
 
         // First, find all matches to track changes
         let matches = self.pattern_matcher.search_with_options(
             &param.code,
             &param.pattern,
             lang,
-            param.selector.as_deref(),
-            param.context.as_deref(),
+            MatchOptions::default()
+                .selector(param.selector.as_deref())
+                .context(param.context.as_deref())
+                .strictness(param.strictness),
         )?;
 
         // Apply the replacement
@@ -56,8 +58,10 @@ impl ReplaceService {
             &param.pattern,
             &param.replacement,
             lang,
-            param.selector.as_deref(),
-            param.context.as_deref(),
+            MatchOptions::default()
+                .selector(param.selector.as_deref())
+                .context(param.context.as_deref())
+                .strictness(param.strictness),
         )?;
 
         // Convert matches to change results
@@ -98,7 +102,7 @@ impl ReplaceService {
         }
 
         let lang = Language::from_str(&param.language)
-            .map_err(|_| ServiceError::Internal("Failed to parse language".to_string()))?;
+            .map_err(|_| ServiceError::unsupported_language(&param.language))?;
 
         let mut files_with_changes = 0;
         let mut total_changes = 0;
@@ -136,25 +140,22 @@ impl ReplaceService {
                 &param.pattern,
                 &param.replacement,
                 lang,
-                param.selector.as_deref(),
-                param.context.as_deref(),
+                MatchOptions::default()
+                    .selector(param.selector.as_deref())
+                    .context(param.context.as_deref())
+                    .strictness(param.strictness),
             )?;
-            println!("Original content: '{original_content}'");
-            println!("Pattern: '{}'", param.pattern);
-            println!("Replacement: '{}'", param.replacement);
-            println!("New code: '{new_code}'");
-
             if new_code != original_content {
-                println!("Original content: {original_content}");
-                println!("New code: {new_code}");
                 files_with_changes += 1;
                 // Calculate changes for summary
                 let changes = self.pattern_matcher.search_with_options(
                     &original_content,
                     &param.pattern,
                     lang,
-                    param.selector.as_deref(),
-                    param.context.as_deref(),
+                    MatchOptions::default()
+                        .selector(param.selector.as_deref())
+                        .context(param.context.as_deref())
+                        .strictness(param.strictness),
                 )?;
                 total_changes += changes.len();
 
@@ -235,7 +236,7 @@ impl ReplaceService {
 
         let fix_template = rule.fix.unwrap();
         let lang = Language::from_str(&rule.language)
-            .map_err(|_| ServiceError::Internal("Failed to parse language".to_string()))?;
+            .map_err(|_| ServiceError::unsupported_language(&rule.language))?;
 
         // Use path pattern or default to all files
         let path_pattern = param.path_pattern.unwrap_or_else(|| "**/*".to_string());
@@ -355,39 +356,60 @@ impl ReplaceService {
         })
     }
 
-    /// Apply rule-based replacement using ast-grep's built-in functionality
+    /// Apply a rule's `fix` template to every match, substituting captured variables.
     fn apply_rule_replacement(
         &self,
         content: &str,
-        _matches: &[MatchResult],
+        matches: &[MatchResult],
         fix_template: &str,
-        lang: Language,
+        _lang: Language,
     ) -> Result<String, ServiceError> {
-        // Create a pattern from the rule that was already evaluated
-        // For the console.log -> logger.log rule, we'll use the pattern directly
-        if fix_template.contains("logger.") {
-            let pattern = "console.$METHOD($ARGS)";
-            let replacement = "logger.$METHOD($ARGS)";
-
-            match self.pattern_matcher.replace_with_options(
-                content,
-                pattern,
-                replacement,
-                lang,
-                None,
-                None,
-            ) {
-                Ok(result) => Ok(result),
-                Err(e) => {
-                    eprintln!("Pattern replace failed: {e:?}");
-                    // Fallback to no replacement
-                    Ok(content.to_string())
-                }
-            }
-        } else {
-            // For other templates, use simple replacement for now
-            // TODO: Implement proper template substitution
-            Ok(content.to_string())
+        if fix_template.contains("$$$") {
+            return Err(ServiceError::ParserError(
+                "A rule `fix` cannot use multi-node variables ($$$NAME) yet. Capture the part \
+                 to keep with single-node variables, or use file_replace, which supports $$$NAME."
+                    .to_string(),
+            ));
         }
+
+        // Byte offset of the start of each line, to turn line/column into an offset.
+        let line_starts: Vec<usize> = std::iter::once(0)
+            .chain(content.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        let offset = |line: usize, col: usize| -> Option<usize> {
+            let start = *line_starts.get(line)?;
+            let rest = &content[start..];
+            Some(start + rest.char_indices().nth(col).map_or(rest.len(), |(i, _)| i))
+        };
+
+        let variable = regex::Regex::new(r"\$([A-Z_][A-Z0-9_]*)").map_err(ServiceError::Regex)?;
+
+        let mut edits: Vec<(usize, usize, String)> = matches
+            .iter()
+            .filter_map(|m| {
+                let start = offset(m.start_line, m.start_col)?;
+                let end = offset(m.end_line, m.end_col)?;
+                let replacement = variable.replace_all(fix_template, |caps: &regex::Captures| {
+                    m.vars
+                        .get(&caps[1])
+                        .cloned()
+                        .unwrap_or_else(|| caps[0].to_string())
+                });
+                Some((start, end, replacement.into_owned()))
+            })
+            .collect();
+        edits.sort_by_key(|(start, _, _)| *start);
+
+        // Apply from the end so earlier offsets stay valid; skip a match nested in another.
+        let mut result = content.to_string();
+        let mut next_start = usize::MAX;
+        for (start, end, replacement) in edits.into_iter().rev() {
+            if end > next_start || start > end {
+                continue;
+            }
+            result.replace_range(start..end, &replacement);
+            next_start = start;
+        }
+        Ok(result)
     }
 }

@@ -5,7 +5,9 @@
 
 use crate::errors::ServiceError;
 use crate::search_match::SearchMatches;
-use crate::types::{CursorResult, FileMatchResult, FileSearchParam, FileSearchResult, MatchResult};
+use crate::types::{
+    CursorResult, FileMatchResult, FileSearchParam, FileSearchResult, MatchResult, MatchStrictness,
+};
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Pattern};
 use ast_grep_language::SupportLang as Language;
@@ -17,6 +19,37 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use tokio::fs;
 use walkdir::WalkDir;
+
+/// How a pattern is turned into a matcher: see [`PatternMatcher::search_with_options`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct MatchOptions<'a> {
+    /// Node kind to match inside the pattern (or inside `context`).
+    pub selector: Option<&'a str>,
+    /// Surrounding code to parse the pattern in; needs `selector`.
+    pub context: Option<&'a str>,
+    /// How closely the target must follow the pattern; `None` is ast-grep's default.
+    pub strictness: Option<MatchStrictness>,
+}
+
+impl<'a> MatchOptions<'a> {
+    /// Match the node of this kind inside the pattern (or inside `context`).
+    pub fn selector(mut self, selector: impl Into<Option<&'a str>>) -> Self {
+        self.selector = selector.into();
+        self
+    }
+
+    /// Parse the pattern inside this surrounding code; needs a selector.
+    pub fn context(mut self, context: impl Into<Option<&'a str>>) -> Self {
+        self.context = context.into();
+        self
+    }
+
+    /// How closely the target must follow the pattern.
+    pub fn strictness(mut self, strictness: impl Into<Option<MatchStrictness>>) -> Self {
+        self.strictness = strictness.into();
+        self
+    }
+}
 
 #[derive(Clone)]
 pub struct PatternMatcher {
@@ -53,7 +86,7 @@ impl PatternMatcher {
         pattern: &str,
         lang: Language,
     ) -> Result<Vec<MatchResult>, ServiceError> {
-        self.search_with_options(code, pattern, lang, None, None)
+        self.search_with_options(code, pattern, lang, MatchOptions::default())
     }
 
     pub fn search_with_options(
@@ -61,15 +94,10 @@ impl PatternMatcher {
         code: &str,
         pattern: &str,
         lang: Language,
-        selector: Option<&str>,
-        context: Option<&str>,
+        options: MatchOptions<'_>,
     ) -> Result<Vec<MatchResult>, ServiceError> {
         let ast = AstGrep::new(code, lang);
-        let pattern = if let (Some(selector), Some(context)) = (selector, context) {
-            self.get_or_create_contextual_pattern(pattern, selector, context, lang)?
-        } else {
-            self.get_or_create_pattern(pattern, lang)?
-        };
+        let pattern = self.resolve_pattern(pattern, lang, options)?;
 
         let matches: Vec<MatchResult> = ast
             .root()
@@ -86,14 +114,9 @@ impl PatternMatcher {
         ast: &'a AstGrep<StrDoc<Language>>,
         pattern: &str,
         lang: Language,
-        selector: Option<&str>,
-        context: Option<&str>,
+        options: MatchOptions<'_>,
     ) -> Result<SearchMatches<'a>, ServiceError> {
-        let pattern = if let (Some(selector), Some(context)) = (selector, context) {
-            self.get_or_create_contextual_pattern(pattern, selector, context, lang)?
-        } else {
-            self.get_or_create_pattern(pattern, lang)?
-        };
+        let pattern = self.resolve_pattern(pattern, lang, options)?;
 
         let matches = SearchMatches::from_node_matches(ast.root().find_all(pattern));
         Ok(matches)
@@ -106,7 +129,7 @@ impl PatternMatcher {
         replacement: &str,
         lang: Language,
     ) -> Result<String, ServiceError> {
-        self.replace_with_options(code, pattern, replacement, lang, None, None)
+        self.replace_with_options(code, pattern, replacement, lang, MatchOptions::default())
     }
 
     pub fn replace_with_options(
@@ -115,15 +138,10 @@ impl PatternMatcher {
         pattern: &str,
         replacement: &str,
         lang: Language,
-        selector: Option<&str>,
-        context: Option<&str>,
+        options: MatchOptions<'_>,
     ) -> Result<String, ServiceError> {
         let ast = AstGrep::new(code, lang);
-        let pattern = if let (Some(selector), Some(context)) = (selector, context) {
-            self.get_or_create_contextual_pattern(pattern, selector, context, lang)?
-        } else {
-            self.get_or_create_pattern(pattern, lang)?
-        };
+        let pattern = self.resolve_pattern(pattern, lang, options)?;
 
         // Apply replacements
         let edits = ast.root().replace_all(pattern, replacement);
@@ -142,6 +160,46 @@ impl PatternMatcher {
         Ok(result)
     }
 
+    /// Build the matcher for a request.
+    ///
+    /// With a `selector`, the pattern text is parsed as a larger snippet and the node of
+    /// kind `selector` inside it becomes the matcher. The snippet is `context` when given,
+    /// otherwise `pattern` itself.
+    ///
+    /// `strictness` sets how closely the target must follow the pattern; `None` keeps
+    /// ast-grep's default (smart).
+    fn resolve_pattern(
+        &self,
+        pattern: &str,
+        lang: Language,
+        options: MatchOptions<'_>,
+    ) -> Result<Pattern, ServiceError> {
+        let MatchOptions {
+            selector,
+            context,
+            strictness,
+        } = options;
+        let pattern = match (selector, context) {
+            (Some(selector), context) => self.get_or_create_contextual_pattern(
+                pattern,
+                selector,
+                context.unwrap_or(pattern),
+                lang,
+            ),
+            (None, Some(_)) => Err(ServiceError::ParserError(
+                "`context` only takes effect together with `selector`. Pass the node kind to \
+                 match as `selector` (generate_ast lists node kinds), or drop `context`."
+                    .to_string(),
+            )),
+            (None, None) => self.get_or_create_pattern(pattern, lang),
+        }?;
+        // Cached patterns keep the default strictness; the requested level is applied per call.
+        Ok(match strictness {
+            Some(strictness) => pattern.with_strictness(strictness.into()),
+            None => pattern,
+        })
+    }
+
     fn get_or_create_pattern(
         &self,
         pattern_str: &str,
@@ -158,7 +216,8 @@ impl PatternMatcher {
         }
 
         // Create new pattern
-        let pattern = Pattern::new(pattern_str, lang);
+        let pattern = Pattern::try_new(pattern_str, lang)
+            .map_err(|e| ServiceError::invalid_pattern(pattern_str, lang, e))?;
 
         // Store in cache
         {
@@ -187,9 +246,8 @@ impl PatternMatcher {
         }
 
         // Create new contextual pattern
-        let pattern = Pattern::contextual(context, selector, lang).map_err(|e| {
-            ServiceError::Internal(format!("Failed to create contextual pattern: {e}"))
-        })?;
+        let pattern = Pattern::contextual(context, selector, lang)
+            .map_err(|e| ServiceError::invalid_pattern(context, lang, e))?;
 
         // Store in cache
         {
@@ -290,7 +348,7 @@ impl PatternMatcher {
             .compile_matcher();
 
         let lang = Language::from_str(&param.language)
-            .map_err(|_| ServiceError::Internal("Failed to parse language".to_string()))?;
+            .map_err(|_| ServiceError::unsupported_language(&param.language))?;
 
         let walker = WalkDir::new(".").into_iter();
 
@@ -329,8 +387,10 @@ impl PatternMatcher {
                     &content,
                     &param.pattern,
                     lang,
-                    param.selector.as_deref(),
-                    param.context.as_deref(),
+                    MatchOptions::default()
+                        .selector(param.selector.as_deref())
+                        .context(param.context.as_deref())
+                        .strictness(param.strictness),
                 )?;
 
                 if !file_matches.is_empty() {

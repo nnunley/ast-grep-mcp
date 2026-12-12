@@ -66,7 +66,11 @@ impl RefactoringCatalog {
     /// Load a single refactoring definition from a YAML file
     pub fn load_refactoring_file(&mut self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         let content = fs::read_to_string(path)?;
-        let definition: RefactoringDefinition = serde_yaml::from_str(&content)?;
+        let mut definition: RefactoringDefinition = serde_yaml::from_str(&content)?;
+        // YAML block scalars keep a trailing newline, which would otherwise end up in
+        // every pattern and replacement.
+        definition.pattern.r#match = definition.pattern.r#match.trim_end().to_string();
+        definition.transform.replace = definition.transform.replace.trim_end().to_string();
 
         debug!(
             "Loaded refactoring '{}' from {:?}",

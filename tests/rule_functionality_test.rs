@@ -165,7 +165,6 @@ rule:
 }
 
 #[tokio::test]
-#[ignore = "TODO: Implement file replacement logic"]
 async fn test_rule_replace_basic() {
     // Types are already imported at the top of the file
 
@@ -356,7 +355,6 @@ fix: "console.debug($ARG)"
 }
 
 #[tokio::test]
-#[ignore] // Temporarily disabled - composite rule evaluation needs fixing
 async fn test_composite_rule_all() {
     // Types are already imported at the top of the file
 

@@ -26,6 +26,12 @@ fn test_list_tools() {
         "generate_ast",
         "validate_pattern",
         "explore_patterns",
+        "analyze_refactoring",
+        "extract_function",
+        "refactor",
+        "validate_refactoring",
+        "list_refactorings",
+        "get_refactoring_info",
     ];
 
     for expected in &expected_tools {
@@ -42,7 +48,13 @@ fn test_search_tool_schema() {
 
     assert_eq!(search_tool.name, "search");
     println!("Search tool description: {:?}", search_tool.description);
-    assert!(search_tool.description.as_ref().unwrap().contains("AST"));
+    assert!(
+        search_tool
+            .description
+            .as_ref()
+            .unwrap()
+            .contains("pattern")
+    );
 
     // Verify the schema structure
     let schema = &search_tool.input_schema;
@@ -114,7 +126,7 @@ fn test_rule_replace_tool_schema() {
         .find(|t| t.name == "rule_replace")
         .unwrap();
 
-    assert!(tool.description.as_ref().unwrap().contains("replace"));
+    assert!(tool.description.as_ref().unwrap().contains("Rewrite"));
     assert!(tool.description.as_ref().unwrap().contains("fix"));
 
     let schema = &tool.input_schema;
@@ -133,7 +145,7 @@ fn test_validate_rule_tool_schema() {
         .find(|t| t.name == "validate_rule")
         .unwrap();
 
-    assert!(tool.description.as_ref().unwrap().contains("Validate"));
+    assert!(tool.description.as_ref().unwrap().contains("YAML rule"));
 
     let schema = &tool.input_schema;
     let properties = &schema["properties"];
@@ -457,13 +469,8 @@ fn test_generate_ast_tool_schema() {
         .find(|t| t.name == "generate_ast")
         .unwrap();
 
-    assert!(
-        tool.description
-            .as_ref()
-            .unwrap()
-            .contains("Abstract Syntax Tree")
-    );
-    assert!(tool.description.as_ref().unwrap().contains("Tree-sitter"));
+    assert!(tool.description.as_ref().unwrap().contains("syntax tree"));
+    assert!(tool.description.as_ref().unwrap().contains("node kinds"));
 
     let schema = &tool.input_schema;
     let properties = &schema["properties"];
@@ -521,4 +528,23 @@ fn test_parse_param_complex_types() {
     let cursor = param.cursor.unwrap();
     assert_eq!(cursor.last_file_path, "/path/to/file.js");
     assert!(!cursor.is_complete);
+}
+
+/// Every advertised tool must be reachable through the router under the advertised name.
+#[tokio::test]
+async fn test_every_listed_tool_is_routed() {
+    use ast_grep_mcp::ast_grep_service::AstGrepService;
+    use ast_grep_mcp::tool_router::ToolRouter;
+
+    let service = AstGrepService::new();
+    for tool in ToolService::list_tools().tools {
+        let request = CallToolRequestParams::new(tool.name.to_string());
+        if let Err(err) = ToolRouter::route_tool_call(&service, request).await {
+            assert!(
+                !err.message.contains("Unknown tool"),
+                "tool `{}` is listed but not routed",
+                tool.name
+            );
+        }
+    }
 }

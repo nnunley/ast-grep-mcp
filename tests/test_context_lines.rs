@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use tokio::fs;
 
 #[tokio::test]
-#[ignore = "TODO: Implement context lines functionality"]
 async fn test_context_lines_in_search_results() {
     let config = ServiceConfig {
         root_directories: vec![PathBuf::from("/tmp")],
@@ -65,7 +64,6 @@ function transform(item) {
 }
 
 #[tokio::test]
-#[ignore = "TODO: Implement context lines functionality"]
 async fn test_context_lines_parameter() {
     let config = ServiceConfig {
         root_directories: vec![PathBuf::from("/tmp")],
@@ -108,7 +106,6 @@ TARGET_LINE;
 }
 
 #[tokio::test]
-#[ignore = "TODO: Implement context lines functionality"]
 async fn test_file_search_with_context_lines() {
     let config = ServiceConfig {
         root_directories: vec![PathBuf::from("/tmp")],
@@ -170,7 +167,6 @@ function example() {
 }
 
 #[tokio::test]
-#[ignore = "TODO: Implement context lines functionality"]
 async fn test_context_lines_edge_cases() {
     let config = ServiceConfig {
         root_directories: vec![PathBuf::from("/tmp")],

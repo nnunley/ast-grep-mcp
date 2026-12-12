@@ -63,7 +63,8 @@ impl ToolRouter {
             "get_rule" => Self::handle_get_rule(service, request).await,
             "list_rules" => Self::handle_list_rules(service, request).await,
             "delete_rule" => Self::handle_delete_rule(service, request).await,
-            "rule_validate" => Self::handle_rule_validate(service, request).await,
+            // `validate_rule` is the advertised name; `rule_validate` is kept for older callers.
+            "validate_rule" | "rule_validate" => Self::handle_rule_validate(service, request).await,
 
             // Utility operations
             "generate_ast" => Self::handle_generate_ast(service, request).await,
@@ -81,9 +82,10 @@ impl ToolRouter {
             "list_refactorings" => Self::handle_list_refactorings(service, request).await,
             "get_refactoring_info" => Self::handle_get_refactoring_info(service, request).await,
 
-            _ => Err(ErrorData::method_not_found::<
-                rmcp::model::CallToolRequestMethod,
-            >()),
+            other => Err(ErrorData::invalid_params(
+                format!("Unknown tool `{other}`"),
+                None,
+            )),
         }
     }
 
@@ -201,24 +203,15 @@ impl ToolRouter {
                 None,
             ));
         }
-        if let Some(args) = &request.arguments {
-            if args.contains_key("code") {
-                return Err(ErrorData::invalid_params(
-                    Cow::Borrowed(
-                        "The 'file_replace' tool operates on files and does not accept a 'code' parameter. If you intend to replace a code snippet, please use the 'replace' tool.",
-                    ),
-                    None,
-                ));
-            }
-            // Warn if dry_run is not explicitly set
-            if !args.contains_key("dry_run") {
-                return Err(ErrorData::invalid_params(
-                    Cow::Borrowed(
-                        "For 'file_replace', it is highly recommended to explicitly set 'dry_run' to true or false to confirm your intent. 'dry_run: true' will show changes without applying them, while 'dry_run: false' will apply changes directly to files.",
-                    ),
-                    None,
-                ));
-            }
+        if let Some(args) = &request.arguments
+            && args.contains_key("code")
+        {
+            return Err(ErrorData::invalid_params(
+                Cow::Borrowed(
+                    "The 'file_replace' tool operates on files and does not accept a 'code' parameter. If you intend to replace a code snippet, please use the 'replace' tool.",
+                ),
+                None,
+            ));
         }
 
         let result = service.file_replace(param).await.map_err(ErrorData::from)?;

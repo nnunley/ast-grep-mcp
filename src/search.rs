@@ -1,7 +1,7 @@
 use crate::config::ServiceConfig;
 use crate::errors::ServiceError;
 use crate::path_validation::validate_path_pattern;
-use crate::pattern::PatternMatcher;
+use crate::pattern::{MatchOptions, PatternMatcher};
 use crate::rules::{RuleEvaluator, RuleSearchParam, parse_rule_config};
 use crate::types::*;
 
@@ -54,6 +54,12 @@ impl SearchService {
         }
 
         let validated_pattern = validate_path_pattern(path_pattern)?;
+        // A directory means every file under it.
+        let validated_pattern = if std::path::Path::new(&validated_pattern).is_dir() {
+            format!("{}/**/*", validated_pattern.trim_end_matches('/'))
+        } else {
+            validated_pattern
+        };
 
         // Check if this is a direct file path (not a glob pattern)
         let path = std::path::Path::new(&validated_pattern);
@@ -157,7 +163,7 @@ impl SearchService {
                 _ => {
                     // Absolute path is not within any allowed root
                     return Err(ServiceError::Internal(
-                        "Path is outside allowed directories".to_string(),
+                        "Path is outside the server's root directories. Use a path relative to the project root, such as `src/**/*.rs`.".to_string(),
                     ));
                 }
             }
@@ -261,16 +267,25 @@ impl SearchService {
 
     pub async fn search(&self, param: SearchParam) -> Result<SearchResult, ServiceError> {
         let lang = Language::from_str(&param.language)
-            .map_err(|_| ServiceError::Internal("Failed to parse language".to_string()))?;
+            .map_err(|_| ServiceError::unsupported_language(&param.language))?;
 
         // Regular search
         let matches = self.pattern_matcher.search_with_options(
             &param.code,
             &param.pattern,
             lang,
-            param.selector.as_deref(),
-            param.context.as_deref(),
+            MatchOptions::default()
+                .selector(param.selector.as_deref())
+                .context(param.context.as_deref())
+                .strictness(param.strictness),
         )?;
+        let matches = crate::context_lines::extract_context_lines(
+            &param.code,
+            &matches,
+            param.context_before,
+            param.context_after,
+            param.context_lines,
+        );
 
         Ok(SearchResult {
             matches,
@@ -297,7 +312,7 @@ impl SearchService {
         }
 
         let lang = Language::from_str(&param.language)
-            .map_err(|_| ServiceError::Internal("Failed to parse language".to_string()))?;
+            .map_err(|_| ServiceError::unsupported_language(&param.language))?;
 
         let path_pattern = &param.path_pattern;
         let mut file_results = Vec::new();
@@ -322,9 +337,18 @@ impl SearchService {
                 &content,
                 &param.pattern,
                 lang,
-                param.selector.as_deref(),
-                param.context.as_deref(),
+                MatchOptions::default()
+                    .selector(param.selector.as_deref())
+                    .context(param.context.as_deref())
+                    .strictness(param.strictness),
             )?;
+            let matches = crate::context_lines::extract_context_lines(
+                &content,
+                &matches,
+                param.context_before,
+                param.context_after,
+                param.context_lines,
+            );
 
             if !matches.is_empty() {
                 file_results.push(FileMatchResult {
@@ -363,7 +387,7 @@ impl SearchService {
 
         let rule = parse_rule_config(&param.rule_config)?;
         let lang = Language::from_str(&rule.language)
-            .map_err(|_| ServiceError::Internal("Failed to parse language".to_string()))?;
+            .map_err(|_| ServiceError::unsupported_language(&rule.language))?;
 
         let path_pattern = param.path_pattern.as_deref().unwrap_or("**/*");
         let mut file_results = Vec::new();

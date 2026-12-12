@@ -43,11 +43,35 @@ pub enum ServiceError {
     },
 }
 
+impl ServiceError {
+    /// A pattern that ast-grep could not turn into a matcher, with what to try next.
+    pub fn invalid_pattern(
+        pattern: &str,
+        language: impl fmt::Display,
+        err: impl fmt::Display,
+    ) -> Self {
+        ServiceError::ParserError(format!(
+            "Invalid {language} pattern `{pattern}`: {err} A pattern must parse as exactly one \
+             syntax node. For a fragment that only parses inside other code (a method, an \
+             object property, several statements), put the fragment inside enough surrounding \
+             code to parse and pass the node kind to match as `selector`; generate_ast shows \
+             node kinds."
+        ))
+    }
+
+    /// A language name the server does not know.
+    pub fn unsupported_language(name: &str) -> Self {
+        ServiceError::Internal(format!(
+            "Unsupported language `{name}`. Call list_languages for the accepted names, such \
+             as javascript, typescript, tsx, python, rust, go, java."
+        ))
+    }
+}
+
 impl fmt::Display for ServiceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ServiceError::ParserError(msg) => write!(f, "Parser error: {msg}"),
-            ServiceError::Internal(msg) => write!(f, "Internal error: {msg}"),
+            ServiceError::ParserError(msg) | ServiceError::Internal(msg) => write!(f, "{msg}"),
             ServiceError::FileIoError { message, path } => {
                 write!(f, "File I/O error: {message} at {path}")
             }

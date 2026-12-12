@@ -320,7 +320,8 @@ impl RuleEvaluator {
         }
 
         // Create new pattern
-        let pattern = Pattern::new(pattern_str, lang);
+        let pattern = Pattern::try_new(pattern_str, lang)
+            .map_err(|e| ServiceError::invalid_pattern(pattern_str, lang, e))?;
 
         // Store in cache
         {

@@ -17,85 +17,57 @@ impl ToolService {
     pub fn list_tools() -> ListToolsResult {
         ListToolsResult::with_all_items(vec![
             tool(
-                "search",
-                "Search for AST patterns in code strings. Use $VAR to capture single nodes, $$$ for multiple nodes (lists). Example patterns: 'console.log($MSG)', 'function $NAME($PARAMS) { $$$ }'. Returns matches with precise line/column positions and captured variables.",
-                serde_json::json!({
-                    "type": "object",
-                    "properties": {
-                        "code": { "type": "string", "description": "Source code to search in" },
-                        "pattern": { "type": "string", "description": "AST pattern to search for. Use $VAR for single captures, $$$ for multiple captures" },
-                        "language": { "type": "string", "description": "Programming language (javascript, typescript, python, rust, java, go, cpp, etc.)" },
-                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "Match strictness level" },
-                        "selector": { "type": "string", "description": "CSS-like selector for matching specific node types" },
-                        "context": { "type": "string", "description": "Context pattern to match surrounding code" },
-                        "context_before": { "type": "integer", "minimum": 0, "description": "Number of lines to show before each match" },
-                        "context_after": { "type": "integer", "minimum": 0, "description": "Number of lines to show after each match" },
-                        "context_lines": { "type": "integer", "minimum": 0, "description": "Number of lines to show before and after each match (equivalent to grep -C)" }
-                    },
-                    "required": ["code", "pattern", "language"]
-                }),
-            ),
-            tool(
                 "file_search",
-                "Search files for AST patterns using glob patterns. Use path_pattern like '**/*.js' or 'src/**/*.{ts,tsx}'. Supports pagination with cursor for large codebases. Returns matches grouped by file with context lines.",
+                "Find code in files by syntax structure rather than text. Use this instead of text search when the match depends on code shape: every call to a function whatever its arguments, a declaration form, a usage to migrate. The pattern is code with holes: $NAME matches exactly one node, $$$NAME matches zero or more (arguments, parameters, statements). Examples: 'console.log($$$ARGS)', 'function $NAME($$$PARAMS) { $$$BODY }'. A pattern must parse as one syntax node; if it does not, the error says how to wrap it and use selector. Code inside a macro call (Rust assert_eq!, vec!) is matched only by a pattern that includes the macro call. Returns matches per file with line and column positions and the captured variables.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "path_pattern": { "type": "string", "description": "Glob pattern for files to search (e.g., '**/*.js', 'src/**/*.{ts,tsx}')" },
-                        "pattern": { "type": "string", "description": "AST pattern to search for. Use $VAR for single captures, $$$ for multiple captures" },
-                        "language": { "type": "string", "description": "Programming language of target files" },
-                        "max_results": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20, "description": "Maximum number of matches to return" },
-                        "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Maximum file size to search in bytes" },
+                        "path_pattern": { "type": "string", "description": "A file path, a directory (searched recursively), or a glob such as 'src/**/*.{ts,tsx}', relative to the project root" },
+                        "pattern": { "type": "string", "description": "Code to match, with $NAME for one node and $$$NAME for zero or more nodes" },
+                        "language": { "type": "string", "description": "Language of the target files (javascript, typescript, tsx, python, rust, go, java, ...; list_languages gives all names)" },
+                        "max_results": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20, "description": "Maximum number of files examined per call. When more remain, the result has a next_cursor to pass back as cursor" },
+                        "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Skip files larger than this many bytes" },
                         "cursor": {
                             "type": "object",
+                            "description": "The next_cursor from the previous call, to continue where it stopped",
                             "properties": {
                                 "last_file_path": { "type": "string" },
                                 "is_complete": { "type": "boolean" }
                             },
                             "required": ["last_file_path", "is_complete"]
                         },
-                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "Match strictness level" },
-                        "selector": { "type": "string", "description": "CSS-like selector for matching specific node types" },
-                        "context": { "type": "string", "description": "Context pattern to match surrounding code" },
-                        "context_before": { "type": "integer", "minimum": 0, "description": "Number of lines to show before each match" },
-                        "context_after": { "type": "integer", "minimum": 0, "description": "Number of lines to show after each match" },
-                        "context_lines": { "type": "integer", "minimum": 0, "description": "Number of lines to show before and after each match (equivalent to grep -C)" }
+                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, including punctuation and comments; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed and also ignores identifier and literal text, comparing node kinds only. When rewriting, levels other than smart and cst can leave trailing punctuation from the match in place (an ast-grep limitation), so preview first" },
+                        "selector": { "type": "string", "description": "Node kind to match inside the pattern, for code that does not parse alone. Example: pattern 'class A { foo() { $$$ } }' with selector 'method_definition' matches the method. generate_ast shows node kinds" },
+                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern when selector is set. Has no effect without selector" },
+                        "context_before": { "type": "integer", "minimum": 0, "description": "Lines of source to include before each match" },
+                        "context_after": { "type": "integer", "minimum": 0, "description": "Lines of source to include after each match" },
+                        "context_lines": { "type": "integer", "minimum": 0, "description": "Lines of source to include before and after each match (like grep -C)" }
                     },
                     "required": ["path_pattern", "pattern", "language"]
                 }),
             ),
             tool(
-                "replace",
-                "Replace AST patterns in code strings. Use $VAR in both pattern and replacement to preserve captured nodes. Example: pattern 'console.log($MSG)', replacement 'console.warn($MSG)'. Returns the modified code with changes applied.",
-                serde_json::json!({
-                    "type": "object",
-                    "properties": {
-                        "code": { "type": "string", "description": "Source code to modify" },
-                        "pattern": { "type": "string", "description": "AST pattern to find and replace" },
-                        "replacement": { "type": "string", "description": "Replacement pattern with captured variables (e.g., use $VAR from pattern)" },
-                        "language": { "type": "string", "description": "Programming language of the code" }
-                    },
-                    "required": ["code", "pattern", "replacement", "language"]
-                }),
-            ),
-            tool(
                 "file_replace",
-                "Replace AST patterns in multiple files using glob patterns. Use summary_only=true for bulk refactoring (returns counts instead of full diffs). Supports dry_run for preview. Essential for large-scale codebase modifications.",
+                "Rewrite code in files by syntax structure. Variables captured in the pattern are reused in the replacement, for example pattern 'console.log($$$ARGS)' with replacement 'logger.debug($$$ARGS)'. By default this is a preview: nothing is written until you call it again with dry_run: false. Pattern rules are the same as file_search.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "path_pattern": { "type": "string", "description": "Glob pattern for files to modify (e.g., '**/*.js', 'src/**/*.{ts,tsx}')" },
-                        "pattern": { "type": "string", "description": "AST pattern to find and replace" },
-                        "replacement": { "type": "string", "description": "Replacement pattern with captured variables" },
-                        "language": { "type": "string", "description": "Programming language of target files" },
-                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum number of matches to process" },
-                        "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Maximum file size to process in bytes" },
-                        "dry_run": { "type": "boolean", "default": true, "description": "If true (default), only show preview. If false, actually modify files." },
-                        "summary_only": { "type": "boolean", "default": false, "description": "If true, only return summary statistics (change counts per file)" },
-                        "include_samples": { "type": "boolean", "default": false, "description": "If true, include sample changes in the response (first few changes per file)" },
-                        "max_samples": { "type": "integer", "default": 3, "minimum": 1, "maximum": 20, "description": "Maximum number of sample changes to show per file" },
+                        "path_pattern": { "type": "string", "description": "A file path, a directory (processed recursively), or a glob such as 'src/**/*.{ts,tsx}', relative to the project root" },
+                        "pattern": { "type": "string", "description": "Code to match, with $NAME for one node and $$$NAME for zero or more nodes" },
+                        "replacement": { "type": "string", "description": "Code to put in place of each match; may use the variables captured by pattern" },
+                        "language": { "type": "string", "description": "Language of the target files" },
+                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, including punctuation and comments; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed and also ignores identifier and literal text, comparing node kinds only. When rewriting, levels other than smart and cst can leave trailing punctuation from the match in place (an ast-grep limitation), so preview first" },
+                        "selector": { "type": "string", "description": "Node kind to match inside the pattern, for code that does not parse alone. generate_ast shows node kinds" },
+                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern when selector is set. Has no effect without selector" },
+                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum number of files processed per call. When more remain, the result has a next_cursor to pass back as cursor" },
+                        "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Skip files larger than this many bytes" },
+                        "dry_run": { "type": "boolean", "default": true, "description": "true (default) previews the changes; false writes them to the files" },
+                        "summary_only": { "type": "boolean", "default": false, "description": "Return change counts per file instead of every diff; use for large rewrites" },
+                        "include_samples": { "type": "boolean", "default": false, "description": "With summary_only, include the first few changes per file" },
+                        "max_samples": { "type": "integer", "default": 3, "minimum": 1, "maximum": 20, "description": "Number of sample changes per file when include_samples is set" },
                         "cursor": {
                             "type": "object",
+                            "description": "The next_cursor from the previous call, to continue where it stopped",
                             "properties": {
                                 "last_file_path": { "type": "string" },
                                 "is_complete": { "type": "boolean" }
@@ -107,19 +79,55 @@ impl ToolService {
                 }),
             ),
             tool(
+                "search",
+                "Run a pattern against a code string you pass in, without touching files. Use it to try a pattern on a small sample before file_search. Pattern rules are the same as file_search.",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "code": { "type": "string", "description": "Source code to search in" },
+                        "pattern": { "type": "string", "description": "Code to match, with $NAME for one node and $$$NAME for zero or more nodes" },
+                        "language": { "type": "string", "description": "Language of the code (javascript, typescript, tsx, python, rust, go, java, ...)" },
+                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, including punctuation and comments; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed and also ignores identifier and literal text, comparing node kinds only. When rewriting, levels other than smart and cst can leave trailing punctuation from the match in place (an ast-grep limitation), so preview first" },
+                        "selector": { "type": "string", "description": "Node kind to match inside the pattern, for code that does not parse alone. generate_ast shows node kinds" },
+                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern when selector is set. Has no effect without selector" },
+                        "context_before": { "type": "integer", "minimum": 0, "description": "Lines of source to include before each match" },
+                        "context_after": { "type": "integer", "minimum": 0, "description": "Lines of source to include after each match" },
+                        "context_lines": { "type": "integer", "minimum": 0, "description": "Lines of source to include before and after each match (like grep -C)" }
+                    },
+                    "required": ["code", "pattern", "language"]
+                }),
+            ),
+            tool(
+                "replace",
+                "Apply a pattern and replacement to a code string you pass in and return the rewritten code, without touching files. Use it to try a rewrite on a small sample before file_replace.",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {
+                        "code": { "type": "string", "description": "Source code to rewrite" },
+                        "pattern": { "type": "string", "description": "Code to match, with $NAME for one node and $$$NAME for zero or more nodes" },
+                        "replacement": { "type": "string", "description": "Code to put in place of each match; may use the variables captured by pattern" },
+                        "language": { "type": "string", "description": "Language of the code" },
+                        "strictness": { "type": "string", "enum": ["cst", "smart", "ast", "relaxed", "signature"], "description": "How closely code must follow the pattern. smart (default) skips unnamed nodes (punctuation such as a trailing comma) and comments in the code; cst requires every node, including punctuation and comments; ast skips unnamed nodes but not comments; relaxed skips unnamed nodes and comments; signature is like relaxed and also ignores identifier and literal text, comparing node kinds only. When rewriting, levels other than smart and cst can leave trailing punctuation from the match in place (an ast-grep limitation), so preview first" },
+                        "selector": { "type": "string", "description": "Node kind to match inside the pattern, for code that does not parse alone. generate_ast shows node kinds" },
+                        "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern when selector is set. Has no effect without selector" }
+                    },
+                    "required": ["code", "pattern", "replacement", "language"]
+                }),
+            ),
+            tool(
                 "list_languages",
-                "Get all supported programming languages for AST pattern matching. Returns 20+ languages including javascript, typescript, python, rust, java, go, cpp, csharp, etc. Use these exact language names in other tools.",
+                "List the language names accepted by the language parameter of the other tools.",
                 serde_json::json!({ "type": "object", "properties": {} }),
             ),
             tool(
                 "rule_search",
-                "Search using ast-grep YAML rule configurations. Rules support complex patterns with conditions, constraints, and relational matching. More powerful than simple patterns - use for advanced searches requiring logical conditions or multiple pattern combinations.",
+                "Search files with an ast-grep YAML rule. Use it when one pattern cannot express the condition: matching by node kind or regex, or combining patterns with inside, has, not, any and all. The rule needs id, language and rule fields. Check a new rule with validate_rule first.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
                         "rule_config": { "type": "string", "description": "YAML rule configuration with id, language, rule (pattern/kind/regex), and optional constraints" },
-                        "path_pattern": { "type": "string", "description": "Glob pattern for files to search (optional, searches all files if not provided)" },
-                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000 },
+                        "path_pattern": { "type": "string", "description": "A file path, a directory, or a glob relative to the project root. Omit to search every file under the project root" },
+                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum number of files processed per call" },
                         "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824 },
                         "cursor": {
                             "type": "object",
@@ -135,13 +143,13 @@ impl ToolService {
             ),
             tool(
                 "rule_replace",
-                "Replace using ast-grep YAML rule configurations with 'fix' transformations. Rules can include conditions and complex replacement logic. Essential for sophisticated refactoring beyond simple find-replace patterns.",
+                "Rewrite files with an ast-grep YAML rule that has a fix field. Use it when the match needs conditions a single pattern cannot express. The fix may use single-node variables ($NAME) captured by the rule, not $$$NAME. By default this is a preview: nothing is written until dry_run is false.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
                         "rule_config": { "type": "string", "description": "YAML rule configuration with id, language, rule, and fix field for replacements" },
-                        "path_pattern": { "type": "string", "description": "Glob pattern for files to modify (optional, processes all files if not provided)" },
-                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000 },
+                        "path_pattern": { "type": "string", "description": "A file path, a directory, or a glob relative to the project root. Omit to process every file under the project root" },
+                        "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum number of files processed per call" },
                         "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824 },
                         "dry_run": { "type": "boolean", "default": true, "description": "If true (default), only show preview. If false, actually modify files." },
                         "summary_only": { "type": "boolean", "default": false, "description": "If true, only return summary statistics" },
@@ -159,7 +167,7 @@ impl ToolService {
             ),
             tool(
                 "validate_rule",
-                "Validate ast-grep YAML rule syntax and test against sample code. Use this to verify rule configurations before using them in rule_search or rule_replace. Returns validation errors or successful match results.",
+                "Check that an ast-grep YAML rule parses and, when test_code is given, report what it matches there. Use it before rule_search or rule_replace.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -171,7 +179,7 @@ impl ToolService {
             ),
             tool(
                 "create_rule",
-                "Create and store a new ast-grep rule configuration for reuse. Build a library of custom rules for common patterns. Stored rules can be retrieved with get_rule and deleted with delete_rule.",
+                "Save an ast-grep YAML rule under its id so it can be reused later with get_rule.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -183,7 +191,7 @@ impl ToolService {
             ),
             tool(
                 "list_rules",
-                "List all stored rule configurations with optional filtering. Shows rule IDs, languages, and descriptions. Use to discover available rules before using get_rule to retrieve specific configurations.",
+                "List saved rules with their ids, languages and descriptions.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -194,7 +202,7 @@ impl ToolService {
             ),
             tool(
                 "get_rule",
-                "Retrieve a specific stored rule configuration by its ID. Returns the complete YAML rule configuration that can be used directly with rule_search or rule_replace tools.",
+                "Return the YAML of a saved rule by id, ready to pass to rule_search or rule_replace.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -205,7 +213,7 @@ impl ToolService {
             ),
             tool(
                 "delete_rule",
-                "Delete a stored rule configuration by its ID. Permanently removes the rule from storage. Use list_rules to see available rule IDs before deletion.",
+                "Delete a saved rule by id. This cannot be undone.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -216,7 +224,7 @@ impl ToolService {
             ),
             tool(
                 "generate_ast",
-                "Generate Abstract Syntax Tree for code and discover Tree-sitter node kinds. Essential for writing Kind-based rules - shows exact node types like function_declaration, identifier, call_expression. Use when you need to know the precise AST structure for advanced pattern matching.",
+                "Show how a piece of code parses: the syntax tree and its node kinds. Use it when a pattern does not match, to see the real structure of the target code, and to find the node kind for a selector or a kind rule.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -228,7 +236,7 @@ impl ToolService {
             ),
             tool(
                 "validate_pattern",
-                "Validate AST patterns with intelligent learning hints and insights. Provides dynamic error messages that help LLMs understand pattern syntax and offers guided learning suggestions for pattern improvement.",
+                "Check that a pattern parses and, when test_code is given, whether it matches there. Returns hints for fixing a pattern that does not match.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -242,7 +250,7 @@ impl ToolService {
             ),
             tool(
                 "explore_patterns",
-                "Explore and discover available AST patterns from the learning catalog. Browse patterns by language, category, or complexity level. Provides curated learning paths and pattern examples for educational progression.",
+                "Browse a catalog of example patterns, filtered by language, category, complexity or keyword.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -256,7 +264,7 @@ impl ToolService {
             ),
             tool(
                 "analyze_refactoring",
-                "Analyze code fragments for extract-function refactoring potential. Performs comprehensive dependency analysis including variable capture, return value inference, side effect detection, and generates suggested function signatures. Essential for safe code extraction and refactoring planning.",
+                "Analyze a code fragment as a candidate for extraction into a function: which outside variables it reads and writes, what it declares, its side effects, and a suggested signature. Changes nothing.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -269,7 +277,7 @@ impl ToolService {
             ),
             tool(
                 "extract_function",
-                "Integrated extract function tool that analyzes code fragments and generates both the extracted function and modified calling code. Performs comprehensive dependency analysis, return value inference, and side effect detection in one operation. More practical than separate analyze + manual refactor workflow.",
+                "Extract a code fragment into a new function: returns the new function and the call that replaces the fragment, based on the same analysis as analyze_refactoring.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -285,7 +293,7 @@ impl ToolService {
             ),
             tool(
                 "refactor",
-                "Apply structured refactorings like extract method, rename symbol, extract variable, etc. Provides intelligent code transformations beyond simple find-replace. Use 'list_refactorings' to see available refactoring types.",
+                "Apply a refactoring from the catalog (list_refactorings shows the ids) to files matched by path_pattern. Previews by default. The match is a single expression or statement; to extract several statements use extract_function.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -311,7 +319,7 @@ impl ToolService {
             ),
             tool(
                 "validate_refactoring",
-                "Validate a refactoring pattern against test code before applying it. Tests whether the refactoring would match and shows expected transformations. Use this to verify refactoring behavior before applying to real code.",
+                "Try a catalog refactoring on sample code and report whether it matches and what it would produce.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -325,7 +333,7 @@ impl ToolService {
             ),
             tool(
                 "list_refactorings",
-                "List all available refactoring types with their descriptions and supported languages. Shows refactorings organized by category (e.g., composing methods, organizing data, simplifying conditionals).",
+                "List the catalog refactorings with their ids, categories and supported languages.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -336,7 +344,7 @@ impl ToolService {
             ),
             tool(
                 "get_refactoring_info",
-                "Get detailed information about a specific refactoring, including its pattern, required options, preconditions, and examples. Use this to understand how a refactoring works before applying it.",
+                "Show one catalog refactoring: its pattern, required options, preconditions and examples.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {

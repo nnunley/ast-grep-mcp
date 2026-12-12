@@ -31,8 +31,8 @@ impl ValidationEngine {
             ServiceError::Internal(format!("Unsupported language: {}", param.language))
         })?;
 
-        // Try to parse the pattern - ast-grep Pattern::new doesn't return Result, it just creates pattern
-        let pattern = Pattern::new(&param.pattern, lang);
+        let pattern = Pattern::try_new(&param.pattern, lang)
+            .map_err(|e| ServiceError::invalid_pattern(&param.pattern, lang, e))?;
 
         // Test pattern if code provided
         let match_result = if let Some(test_code) = &param.test_code {

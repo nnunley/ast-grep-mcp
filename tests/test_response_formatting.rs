@@ -98,8 +98,8 @@ fn test_file_search_result_no_matches() {
 
     let summary = ResponseFormatter::format_file_search_result(&result);
 
-    assert!(summary.contains("🔍 **No matches found**"));
-    assert!(summary.contains("No files matched the search pattern"));
+    assert!(summary.contains("🔍 **No files found**"));
+    assert!(summary.contains("No files matched `path_pattern`"));
 }
 
 #[test]

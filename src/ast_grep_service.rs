@@ -539,7 +539,8 @@ impl ServerHandler for AstGrepService {
                 .build(),
         )
         .with_server_info(Implementation::new("ast-grep-mcp", env!("CARGO_PKG_VERSION")))
-        .with_instructions("AST-Grep MCP Server: Structural code search and transformation using Tree-sitter AST patterns. Supports 20+ languages including JavaScript, TypeScript, Python, Rust, Java, Go. IMPORTANT: Use $VAR for single node captures, and $ for multiple node (list) captures. When searching/replacing, use 'search' or 'replace' for code snippets (requires 'code' parameter). Use 'file_search' or 'file_replace' for operations across files (requires 'path_pattern' parameter). For bulk changes, ALWAYS use 'file_replace' with 'dry_run: true' first to preview changes. For complex logic, use rule-based tools ('rule_search', 'rule_replace', 'validate_rule') with YAML configurations. Refer to TOOL_USAGE_GUIDE.md for comprehensive examples and advanced usage.")
+        .with_instructions("ast-grep searches and rewrites code by syntax tree instead of text. Use it in place of text search when the match depends on code structure: every call to a function whatever its arguments, a declaration form, an API usage to migrate across files.\n\nPatterns are code with holes. $NAME matches exactly one node; $$$NAME matches zero or more (arguments, parameters, statements). Examples: console.log($$$ARGS) and function $NAME($$$PARAMS) { $$$BODY }. A pattern must parse as one syntax node in the target language. For a fragment that does not parse alone (a method, an object property), put it inside enough surrounding code to parse and pass the node kind to match as selector. Code inside a macro call (Rust assert_eq!, vec!) is matched only by a pattern that includes the macro call.\n\nfile_search and file_replace work on files; path_pattern is a file, a directory or a glob relative to the project root. file_replace only previews until you pass dry_run: false. max_results limits files per call; pass the returned next_cursor as cursor to continue. search and replace run on a code string you pass in, for trying a pattern on a sample. When a pattern matches nothing, generate_ast shows how the target code parses. rule_search and rule_replace take an ast-grep YAML rule for conditions one pattern cannot express (kind, regex, inside, has, not, any, all); check a rule with validate_rule first.
+")
     }
 
     #[tracing::instrument(skip(self, _request, _context))]
@@ -563,7 +564,15 @@ impl ServerHandler for AstGrepService {
             "list_languages" => self.handle_list_languages_tool(request).await,
             _ => ToolRouter::route_tool_call(self, request).await,
         };
-        result.map(Into::into)
+        // A failure the caller can act on (bad pattern, unknown language, path outside the
+        // roots) goes back as a tool result so the model reads the message. Malformed
+        // requests stay protocol errors.
+        match result {
+            Err(err) if err.code == rmcp::model::ErrorCode::INTERNAL_ERROR => Ok(
+                CallToolResult::error(vec![rmcp::model::ContentBlock::text(err.message)]).into(),
+            ),
+            other => other.map(Into::into),
+        }
     }
 
     async fn list_prompts(
@@ -721,18 +730,18 @@ impl AstGrepService {
                 "- Function calls: `functionName($ARG)`\n\
                  - Variable declarations: `const $VAR = $VALUE`\n\
                  - Console logs: `console.log($MSG)`\n\
-                 - Async functions: `async function $NAME($PARAMS) { $$$ }`"
+                 - Async functions: `async function $NAME($$$PARAMS) { $$$ }`"
             }
             "python" => {
-                "- Function definitions: `def $NAME($PARAMS): $$$`\n\
-                 - Method calls: `$OBJ.$METHOD($ARGS)`\n\
+                "- Function definitions: `def $NAME($$$PARAMS): $$$`\n\
+                 - Method calls: `$OBJ.$METHOD($$$ARGS)`\n\
                  - Print statements: `print($MSG)`\n\
                  - Class definitions: `class $NAME: $$$`"
             }
             "rust" => {
-                "- Function definitions: `fn $NAME($PARAMS) -> $RET { $$$ }`\n\
+                "- Function definitions: `fn $NAME($$$PARAMS) -> $RET { $$$ }`\n\
                  - Match expressions: `match $EXPR { $$$ }`\n\
-                 - Macro calls: `$MACRO!($ARGS)`\n\
+                 - Macro calls: `$MACRO!($$$ARGS)`\n\
                  - Impl blocks: `impl $TRAIT for $TYPE { $$$ }`"
             }
             _ => {
@@ -925,13 +934,13 @@ impl AstGrepService {
                 "console.log($MESSAGE)"
             }
             "javascript" | "typescript" if use_case_lower.contains("function") => {
-                "function $NAME($PARAMS) { $$$ }"
+                "function $NAME($$$PARAMS) { $$$ }"
             }
             "python" if use_case_lower.contains("print") => "print($MESSAGE)",
             "python" if use_case_lower.contains("function") || use_case_lower.contains("def") => {
-                "def $NAME($PARAMS):\n    $$$"
+                "def $NAME($$$PARAMS):\n    $$$"
             }
-            "rust" if use_case_lower.contains("function") => "fn $NAME($PARAMS) -> $RET { $$$ }",
+            "rust" if use_case_lower.contains("function") => "fn $NAME($$$PARAMS) -> $RET { $$$ }",
             _ => "$PATTERN",
         }
         .to_string()
@@ -1147,29 +1156,26 @@ impl AstGrepService {
             },
         });
 
-        let parameters: Vec<String> = analysis
-            .suggested_parameters
-            .into_iter()
-            .map(|param| {
-                if let Some(param_type) = param.param_type {
-                    format!("{}: {}", param.name, param_type)
-                } else {
-                    param.name
-                }
+        // Every variable the fragment reads from the enclosing scope becomes a parameter.
+        let parameters: Vec<String> = external_reads
+            .iter()
+            .map(|var| match &var.var_type {
+                Some(var_type) => format!("{}: {var_type}", var.name),
+                None => var.name.clone(),
             })
             .collect();
 
         let is_pure = side_effects.is_empty() && external_writes.is_empty();
 
         let suggested_signature = FunctionSignatureInfo {
-            name: "extracted_function".to_string(),
+            name: "extractedFunction".to_string(),
             parameters: parameters.clone(),
             return_info: suggested_return_strategy
                 .as_ref()
                 .map(|s| s.strategy_type.clone())
                 .unwrap_or_else(|| "void".to_string()),
             full_signature: format!(
-                "function extracted_function({}): {}",
+                "function extractedFunction({}): {}",
                 parameters.join(", "),
                 suggested_return_strategy
                     .as_ref()

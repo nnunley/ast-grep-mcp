@@ -76,8 +76,18 @@ impl ResponseFormatter {
     pub fn format_file_search_result(result: &FileSearchResult) -> String {
         let total_matches: usize = result.matches.iter().map(|f| f.matches.len()).sum();
 
+        if result.total_files_found == 0 {
+            return "🔍 **No files found**\n\nNo files matched `path_pattern`. It is a file path, a directory, or a glob such as `src/**/*.rs`, resolved against the server's root directory.".to_string();
+        }
         if result.matches.is_empty() {
-            return "🔍 **No matches found**\n\nNo files matched the search pattern.".to_string();
+            return format!(
+                "🔍 **No matches found**\n\nSearched {} file(s); the pattern matched nothing in them.{}",
+                result.total_files_found,
+                Self::more_files_note(result.next_cursor.as_ref()).unwrap_or_else(|| {
+                    " To see how the target code parses, run generate_ast on a sample of it."
+                        .to_string()
+                })
+            );
         }
 
         let mut summary = format!(
@@ -196,16 +206,36 @@ impl ResponseFormatter {
         summary
     }
 
+    /// When a page ends before every file was examined, say so and give the cursor.
+    fn more_files_note(cursor: Option<&CursorResult>) -> Option<String> {
+        let cursor = cursor.filter(|c| !c.is_complete)?;
+        Some(format!(
+            "\n\n📄 **More files remain** - this call stopped at the max_results limit. Call again with:\n```json\n{{\n  \"cursor\": {{\n    \"last_file_path\": \"{}\",\n    \"is_complete\": false\n  }}\n}}\n```",
+            cursor.last_file_path
+        ))
+    }
+
     /// Format a file replace result with a readable summary
     pub fn format_file_replace_result(result: &FileReplaceResult) -> String {
         if result.total_changes == 0 {
-            return "🔄 **No changes made**\n\nThe pattern did not match anything in the searched files.".to_string();
+            return format!(
+                "🔄 **No changes made**\n\nThe pattern did not match anything in the {} file(s) examined.{}",
+                result.total_files_found,
+                Self::more_files_note(result.next_cursor.as_ref()).unwrap_or_default()
+            );
         }
 
-        let mut summary = format!(
-            "🔄 **File Replace Results**\n\n📁 **Files modified**: {}\n✅ **Total changes**: {}\n",
-            result.files_with_changes, result.total_changes
-        );
+        let mut summary = if result.dry_run {
+            format!(
+                "🔄 **File Replace Preview** (dry run, nothing written)\n\n📁 **Files that would change**: {}\n✅ **Total changes**: {}\n\nCall again with `dry_run: false` to apply.\n",
+                result.files_with_changes, result.total_changes
+            )
+        } else {
+            format!(
+                "🔄 **File Replace Results**\n\n📁 **Files modified**: {}\n✅ **Total changes**: {}\n",
+                result.files_with_changes, result.total_changes
+            )
+        };
 
         // Check if we're in summary mode (only summary_results populated)
         if !result.summary_results.is_empty() && result.file_results.is_empty() {
