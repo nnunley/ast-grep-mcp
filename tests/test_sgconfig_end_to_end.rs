@@ -223,7 +223,7 @@ async fn test_sgconfig_get_rule_from_different_dirs() {
         rule_id: "no-console-log".to_string(),
     };
     let rule1 = service.get_rule(get_param1).await.unwrap();
-    assert_eq!(rule1.rule_config.id, "no-console-log");
+    assert_eq!(rule1.rule_config["id"], "no-console-log");
     assert!(rule1.file_path.contains("rules"));
 
     // Get rule from team-rules directory
@@ -231,7 +231,7 @@ async fn test_sgconfig_get_rule_from_different_dirs() {
         rule_id: "proper-error-logging".to_string(),
     };
     let rule2 = service.get_rule(get_param2).await.unwrap();
-    assert_eq!(rule2.rule_config.id, "proper-error-logging");
+    assert_eq!(rule2.rule_config["id"], "proper-error-logging");
     assert!(rule2.file_path.contains("team-rules"));
 
     // Get rule from security-rules directory
@@ -239,7 +239,7 @@ async fn test_sgconfig_get_rule_from_different_dirs() {
         rule_id: "no-debug-in-production".to_string(),
     };
     let rule3 = service.get_rule(get_param3).await.unwrap();
-    assert_eq!(rule3.rule_config.id, "no-debug-in-production");
+    assert_eq!(rule3.rule_config["id"], "no-debug-in-production");
     assert!(rule3.file_path.contains("security-rules"));
 }
 
@@ -288,7 +288,7 @@ rule:
         rule_id: "new-custom-rule".to_string(),
     };
     let retrieved = service.get_rule(get_param).await.unwrap();
-    assert_eq!(retrieved.rule_config.id, "new-custom-rule");
+    assert_eq!(retrieved.rule_config["id"], "new-custom-rule");
 }
 
 #[tokio::test]

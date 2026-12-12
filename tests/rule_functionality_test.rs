@@ -263,7 +263,7 @@ fix: "console.debug($ARG)"
     };
 
     let get_result = service.get_rule(get_param).await.unwrap();
-    assert_eq!(get_result.rule_config.id, "test-rule-management");
+    assert_eq!(get_result.rule_config["id"], "test-rule-management");
     // Check the rule config structure
 
     // Test deleting a rule
@@ -351,7 +351,7 @@ fix: "console.debug($ARG)"
         })
         .await
         .unwrap();
-    assert_eq!(get_result.rule_config.id, "test-overwrite");
+    assert_eq!(get_result.rule_config["id"], "test-overwrite");
     // Check the rule config structure for fix field
 }
 

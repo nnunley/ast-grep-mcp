@@ -2,7 +2,7 @@ use crate::config::ServiceConfig;
 use crate::errors::ServiceError;
 use crate::path_validation::validate_path_pattern;
 use crate::pattern::{MatchOptions, PatternMatcher};
-use crate::rules::engine::{Rule, parse_rule, rule_collection};
+use crate::rules::engine::{Rule, check_rule, runnable_collection};
 use crate::rules::{RuleEvaluator, RuleSearchParam};
 use crate::types::*;
 
@@ -395,7 +395,7 @@ impl SearchService {
             });
         }
 
-        let rules = rule_collection(parse_rule(&param.rule_config)?)?;
+        let rules = runnable_collection(check_rule(&param.rule_config)?)?;
         let path_pattern = param.path_pattern.as_deref().unwrap_or("**/*");
         let mut file_results = Vec::new();
 

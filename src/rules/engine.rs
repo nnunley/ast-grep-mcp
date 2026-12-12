@@ -6,7 +6,7 @@
 use super::evaluation::RuleEvaluator;
 use crate::errors::ServiceError;
 use crate::types::{ChangeResult, MatchResult};
-use ast_grep_config::{GlobalRules, RuleCollection, RuleConfig, from_yaml_string};
+use ast_grep_config::{GlobalRules, RuleCollection, RuleConfig, Severity, from_yaml_string};
 use ast_grep_core::meta_var::MetaVariable;
 use ast_grep_core::tree_sitter::LanguageExt;
 use ast_grep_language::SupportLang;
@@ -47,6 +47,27 @@ pub fn rule_collection(rule: Rule) -> Result<RuleCollection<SupportLang>, Servic
     RuleCollection::try_new(vec![rule]).map_err(|error| {
         ServiceError::ParserError(format!("Invalid glob in `files` or `ignores`: {error}"))
     })
+}
+
+/// Parse a rule and check everything ast-grep checks before running it, including that its
+/// `files`/`ignores` globs compile. Used wherever a rule is accepted: validate, create, search
+/// and replace.
+pub fn check_rule(yaml: &str) -> Result<Rule, ServiceError> {
+    // `RuleCollection` consumes the rule and `Rule` is not `Clone`, so parse a second copy to return.
+    rule_collection(parse_rule(yaml)?)?;
+    parse_rule(yaml)
+}
+
+/// The collection a search or replace runs: `rule_collection`, but a rule with `severity: off`
+/// is an error here, since ast-grep would silently run it on no file.
+pub fn runnable_collection(rule: Rule) -> Result<RuleCollection<SupportLang>, ServiceError> {
+    if rule.severity == Severity::Off {
+        return Err(ServiceError::ParserError(
+            "The rule has severity: off, so it runs on no file. Remove severity or set it to hint, info, warning or error."
+                .to_string(),
+        ));
+    }
+    rule_collection(rule)
 }
 
 /// An error's `Display` text followed by its `source()` chain, so the offending key is named.

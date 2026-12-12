@@ -113,13 +113,13 @@ rule:
         rule_id: "rule-from-dir1".to_string(),
     };
     let get_result1 = storage.get_rule(get_param1).await.unwrap();
-    assert_eq!(get_result1.rule_config.id, "rule-from-dir1");
+    assert_eq!(get_result1.rule_config["id"], "rule-from-dir1");
 
     let get_param2 = GetRuleParam {
         rule_id: "rule-from-dir2".to_string(),
     };
     let get_result2 = storage.get_rule(get_param2).await.unwrap();
-    assert_eq!(get_result2.rule_config.id, "rule-from-dir2");
+    assert_eq!(get_result2.rule_config["id"], "rule-from-dir2");
 }
 
 #[tokio::test]

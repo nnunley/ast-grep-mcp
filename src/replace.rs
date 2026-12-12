@@ -2,7 +2,7 @@ use crate::config::ServiceConfig;
 use crate::errors::ServiceError;
 use crate::pattern::{MatchOptions, PatternMatcher};
 use crate::preview::{PAGE_BYTE_BUDGET, PreviewFile, PreviewStore, content_hash, expired_message};
-use crate::rules::engine::{Rewrite, parse_rule, rule_collection};
+use crate::rules::engine::{Rewrite, check_rule, runnable_collection};
 use crate::rules::{RuleEvaluator, RuleReplaceParam};
 use crate::search::SearchService;
 use crate::types::*;
@@ -388,13 +388,13 @@ impl ReplaceService {
             });
         }
 
-        let rule = parse_rule(&param.rule_config)?;
+        let rule = check_rule(&param.rule_config)?;
         if rule.fixer.is_empty() {
             return Err(ServiceError::ParserError(
                 "rule_replace needs a rule with a fix".to_string(),
             ));
         }
-        let rules = rule_collection(rule)?;
+        let rules = runnable_collection(rule)?;
         let path_pattern = param.path_pattern.as_deref().unwrap_or("**/*");
 
         let (file_paths, mut next_cursor, total_files_found) = self

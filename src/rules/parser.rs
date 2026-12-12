@@ -1,5 +1,5 @@
 use super::ast::Rule;
-use super::engine::parse_rule;
+use super::engine::check_rule;
 use super::evaluation::RuleEvaluator;
 use super::types::{RuleConfig, RuleTestResult, RuleValidateParam, RuleValidateResult};
 use crate::errors::ServiceError;
@@ -51,7 +51,7 @@ pub fn parse_rule_config(content: &str) -> Result<RuleConfig, ServiceError> {
 
 /// The errors ast-grep reports for a rule: empty when it parses.
 pub fn validate_rule_config(content: &str) -> Vec<String> {
-    match parse_rule(content) {
+    match check_rule(content) {
         Ok(_) => vec![],
         Err(error) => vec![error.to_string()],
     }
@@ -59,7 +59,7 @@ pub fn validate_rule_config(content: &str) -> Vec<String> {
 
 /// Check a rule as ast-grep does and, given `test_code`, run the whole rule on it.
 pub async fn validate_rule(param: RuleValidateParam) -> Result<RuleValidateResult, ServiceError> {
-    let rule = match parse_rule(&param.rule_config) {
+    let rule = match check_rule(&param.rule_config) {
         Ok(rule) => rule,
         Err(error) => {
             return Ok(RuleValidateResult {

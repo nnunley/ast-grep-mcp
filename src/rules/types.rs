@@ -121,6 +121,9 @@ pub struct RuleInfo {
     pub severity: Option<String>,
     pub file_path: String,
     pub has_fix: bool,
+    /// Why the file is not a valid rule; set only for a file that fails to parse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,8 +133,12 @@ pub struct GetRuleParam {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct GetRuleResult {
-    pub rule_config: RuleConfig,
+    /// The parsed rule as ast-grep reads it, or the raw YAML as a string when it fails to parse.
+    pub rule_config: serde_json::Value,
     pub file_path: String,
+    /// ast-grep's message when the stored file does not parse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

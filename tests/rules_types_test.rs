@@ -683,6 +683,7 @@ fn test_list_rules_result() {
                 severity: Some("warning".to_string()),
                 file_path: "/rules/no-console-log.yaml".to_string(),
                 has_fix: true,
+                error: None,
             },
             RuleInfo {
                 id: "use-const".to_string(),
@@ -691,6 +692,7 @@ fn test_list_rules_result() {
                 severity: Some("error".to_string()),
                 file_path: "/rules/use-const.yaml".to_string(),
                 has_fix: false,
+                error: None,
             },
         ],
     };
@@ -742,14 +744,15 @@ fn test_get_rule_result() {
     };
 
     let result = GetRuleResult {
-        rule_config,
+        rule_config: serde_json::to_value(&rule_config).unwrap(),
         file_path: "/rules/test-rule.yaml".to_string(),
+        error: None,
     };
 
     let json = serde_json::to_string(&result).unwrap();
     let deserialized: GetRuleResult = serde_json::from_str(&json).unwrap();
 
-    assert_eq!(result.rule_config.id, deserialized.rule_config.id);
+    assert_eq!(result.rule_config["id"], deserialized.rule_config["id"]);
     assert_eq!(result.file_path, deserialized.file_path);
 }
 

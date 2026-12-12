@@ -1,9 +1,11 @@
-use super::parser::parse_rule_config;
+use super::engine::{Rule, check_rule};
 use super::types::{
     CreateRuleParam, CreateRuleResult, DeleteRuleParam, DeleteRuleResult, GetRuleParam,
-    GetRuleResult, ListRulesParam, ListRulesResult, RuleConfig, RuleInfo,
+    GetRuleResult, ListRulesParam, ListRulesResult, RuleInfo,
 };
 use crate::errors::ServiceError;
+use ast_grep_config::SerializableRuleConfig;
+use ast_grep_language::SupportLang;
 use std::fs;
 use std::path::PathBuf;
 
@@ -29,8 +31,8 @@ impl RuleStorage {
         &self,
         param: CreateRuleParam,
     ) -> Result<CreateRuleResult, ServiceError> {
-        // Parse and validate the rule config
-        let rule = parse_rule_config(&param.rule_config)?;
+        // Check the rule as ast-grep does, before anything is written
+        let rule = check_rule(&param.rule_config)?;
 
         // Use the first directory for creating new rules
         let primary_dir = self
@@ -57,7 +59,7 @@ impl RuleStorage {
         fs::write(&file_path, &param.rule_config)?;
 
         Ok(CreateRuleResult {
-            rule_id: rule.id,
+            rule_id: rule.id.clone(),
             created: !is_update, // false if updating existing rule
             file_path: file_path.to_string_lossy().to_string(),
         })
@@ -83,17 +85,19 @@ impl RuleStorage {
                 {
                     match self.load_rule_from_file(&path) {
                         Ok(rule) => {
+                            let language = enum_name(&rule.language).to_lowercase();
+                            let severity = enum_name(&rule.severity);
                             // Apply filters
                             let mut include = true;
 
                             if let Some(ref lang) = param.language
-                                && rule.language != *lang
+                                && language != lang.to_lowercase()
                             {
                                 include = false;
                             }
 
-                            if let Some(ref severity) = param.severity
-                                && rule.severity.as_ref() != Some(severity)
+                            if let Some(ref wanted) = param.severity
+                                && severity != *wanted
                             {
                                 include = false;
                             }
@@ -118,19 +122,35 @@ impl RuleStorage {
                                         path.to_string_lossy().to_string(),
                                     );
                                     rules.push(RuleInfo {
-                                        id: rule.id,
-                                        message: rule.message,
-                                        language: rule.language,
-                                        severity: rule.severity,
+                                        id: rule.id.clone(),
+                                        message: Some(rule.message.clone())
+                                            .filter(|message| !message.is_empty()),
+                                        language,
+                                        severity: Some(severity),
                                         file_path: path.to_string_lossy().to_string(),
-                                        has_fix: rule.fix.is_some(),
+                                        has_fix: !rule.fixer.is_empty(),
+                                        error: None,
                                     });
                                 }
                             }
                         }
-                        Err(_) => {
-                            // Skip invalid rule files
-                            continue;
+                        Err(error) => {
+                            // A broken file has no known language or severity, so any filter
+                            // excludes it; unfiltered, it is listed with the reason.
+                            if param.language.is_none() && param.severity.is_none() {
+                                rules.push(RuleInfo {
+                                    id: path
+                                        .file_stem()
+                                        .map(|stem| stem.to_string_lossy().to_string())
+                                        .unwrap_or_default(),
+                                    message: None,
+                                    language: "unknown".to_string(),
+                                    severity: None,
+                                    file_path: path.to_string_lossy().to_string(),
+                                    has_fix: false,
+                                    error: Some(error.to_string()),
+                                });
+                            }
                         }
                     }
                 }
@@ -146,11 +166,28 @@ impl RuleStorage {
             let file_path = directory.join(format!("{}.yaml", param.rule_id));
 
             if file_path.exists() {
-                let rule = self.load_rule_from_file(&file_path)?;
-
-                return Ok(GetRuleResult {
-                    rule_config: rule,
-                    file_path: file_path.to_string_lossy().to_string(),
+                let content = fs::read_to_string(&file_path)?;
+                let file_path = file_path.to_string_lossy().to_string();
+                let parsed = check_rule(&content).and_then(|_| {
+                    // `Rule` keeps its parsed form private; read the YAML back as the
+                    // serializable config ast-grep builds it from.
+                    let config =
+                        ast_grep_config::from_str::<SerializableRuleConfig<SupportLang>>(&content)
+                            .map_err(|error| ServiceError::ParserError(error.to_string()))?;
+                    serde_json::to_value(config)
+                        .map_err(|error| ServiceError::ParserError(error.to_string()))
+                });
+                return Ok(match parsed {
+                    Ok(rule_config) => GetRuleResult {
+                        rule_config,
+                        file_path,
+                        error: None,
+                    },
+                    Err(error) => GetRuleResult {
+                        rule_config: serde_json::Value::String(content),
+                        file_path,
+                        error: Some(error.to_string()),
+                    },
                 });
             }
         }
@@ -187,8 +224,17 @@ impl RuleStorage {
         })
     }
 
-    fn load_rule_from_file(&self, path: &PathBuf) -> Result<RuleConfig, ServiceError> {
+    fn load_rule_from_file(&self, path: &PathBuf) -> Result<Rule, ServiceError> {
         let content = fs::read_to_string(path)?;
-        parse_rule_config(&content)
+        check_rule(&content)
+    }
+}
+
+/// A serde-renamed enum's string form, e.g. `warning` for a severity, `javascript` for a
+/// language; what the YAML spells and what the list filters compare against.
+fn enum_name<T: serde::Serialize>(value: &T) -> String {
+    match serde_json::to_value(value) {
+        Ok(serde_json::Value::String(name)) => name,
+        _ => String::new(),
     }
 }
