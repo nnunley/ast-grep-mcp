@@ -634,3 +634,69 @@ async fn test_read_malformed_uri_and_bad_file_index_are_not_found() {
         .unwrap_err();
     assert_eq!(err.message, format!("Preview {id} has no file 5"));
 }
+
+const RULE: &str =
+    "id: r\nlanguage: javascript\nrule:\n  pattern: console.log($A)\nfix: logger.debug($A)\n";
+
+fn rule_param(cursor: Option<CursorParam>) -> RuleReplaceParam {
+    RuleReplaceParam {
+        rule_config: RULE.to_string(),
+        path_pattern: Some("**/*.js".to_string()),
+        max_results: 100,
+        max_file_size: 50 * 1024 * 1024,
+        dry_run: true,
+        summary_only: false,
+        cursor,
+        preview_id: None,
+    }
+}
+
+#[tokio::test]
+async fn test_rule_replace_page_stops_at_size_budget_and_resumes() {
+    let dir = TempDir::new().unwrap();
+    for name in ["a.js", "b.js", "c.js"] {
+        write_js(&dir, name, PAGE_BYTE_BUDGET / 4 + 1024);
+    }
+    let service = service_in(&dir);
+
+    let first = service.rule_replace(rule_param(None)).await.unwrap();
+    assert!(first.stopped_at_size_limit);
+    let cursor = first.next_cursor.clone().unwrap();
+    assert!(!cursor.is_complete);
+    assert!(cursor.last_file_path.ends_with("a.js"));
+
+    let mut seen = HashSet::new();
+    let mut result = first;
+    for _ in 0..5 {
+        let id = result.preview_id.clone().expect("preview id");
+        for file in service.previews().get(&id).unwrap().files {
+            assert!(seen.insert(file.path), "file previewed twice");
+        }
+        let cursor = result.next_cursor.clone().unwrap();
+        if cursor.is_complete {
+            break;
+        }
+        result = service
+            .rule_replace(rule_param(Some(CursorParam {
+                last_file_path: cursor.last_file_path,
+                is_complete: false,
+            })))
+            .await
+            .unwrap();
+    }
+    assert_eq!(seen.len(), 3, "every file lands in exactly one preview");
+}
+
+#[tokio::test]
+async fn test_rule_replace_all_skipped_page_has_no_preview() {
+    let dir = TempDir::new().unwrap();
+    write_js(&dir, "a.js", PAGE_BYTE_BUDGET / 2 + 1024);
+    let service = service_in(&dir);
+
+    let result = service.rule_replace(rule_param(None)).await.unwrap();
+
+    assert!(result.preview_id.is_none());
+    assert_eq!(result.skipped_files.len(), 1);
+    assert!(result.skipped_files[0].file_path.ends_with("a.js"));
+    assert!(service.previews().live().is_empty());
+}
