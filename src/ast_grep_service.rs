@@ -7,7 +7,7 @@ use crate::learning::{
 };
 use crate::pattern::PatternMatcher;
 use crate::replace::ReplaceService;
-use crate::response_formatter::ResponseFormatter;
+use crate::response_formatter::{ResponseFormatter, counted};
 use crate::rules::*;
 use crate::rules::{RuleEvaluator, RuleService, RuleStorage};
 use crate::search::SearchService;
@@ -569,7 +569,8 @@ impl AstGrepService {
                         let path = &file.path;
                         let changes = file.changes;
                         let file_uri = file_uri(&id, n);
-                        format!("{n}. {path} ({changes} changes) {file_uri}")
+                        let changes = counted(changes, "change", "changes");
+                        format!("{n}. {path} ({changes}) {file_uri}")
                     })
                     .collect();
                 ResourceContents::text(lines.join("\n"), uri).with_mime_type("text/plain")
@@ -612,7 +613,7 @@ impl ServerHandler for AstGrepService {
             for (n, (path, changes)) in files.into_iter().enumerate() {
                 resources.push(
                     Resource::new(crate::preview::file_uri(&id, n), path)
-                        .with_description(format!("{changes} changes"))
+                        .with_description(counted(changes, "change", "changes"))
                         .with_mime_type("text/x-diff"),
                 );
             }

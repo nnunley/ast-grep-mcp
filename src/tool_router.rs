@@ -5,7 +5,7 @@
 //! to improve modularity and maintainability.
 
 use crate::ast_grep_service::AstGrepService;
-use crate::response_formatter::ResponseFormatter;
+use crate::response_formatter::{ResponseFormatter, counted};
 use crate::rules::*;
 use crate::types::*;
 
@@ -60,7 +60,7 @@ impl ToolRouter {
             for (n, file) in preview.files.iter().enumerate() {
                 response.content.push(ContentBlock::resource_link(
                     Resource::new(file_uri(id, n), file.path.clone())
-                        .with_description(format!("{} changes", file.changes))
+                        .with_description(counted(file.changes, "change", "changes"))
                         .with_mime_type("text/x-diff"),
                 ));
             }
