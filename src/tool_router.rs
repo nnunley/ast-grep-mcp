@@ -9,7 +9,7 @@ use crate::response_formatter::ResponseFormatter;
 use crate::rules::*;
 use crate::types::*;
 
-use rmcp::model::{CallToolRequestParam, CallToolResult, Content, ErrorData};
+use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ErrorData};
 use serde::de::DeserializeOwned;
 use std::borrow::Cow;
 
@@ -18,7 +18,7 @@ pub struct ToolRouter;
 
 impl ToolRouter {
     /// Helper function to parse request parameters
-    fn parse_params<T: DeserializeOwned>(request: &CallToolRequestParam) -> Result<T, ErrorData> {
+    fn parse_params<T: DeserializeOwned>(request: &CallToolRequestParams) -> Result<T, ErrorData> {
         serde_json::from_value(serde_json::Value::Object(
             request.arguments.clone().unwrap_or_default(),
         ))
@@ -29,7 +29,9 @@ impl ToolRouter {
     fn create_json_response<T: serde::Serialize>(result: T) -> Result<CallToolResult, ErrorData> {
         let json_value = serde_json::to_value(&result)
             .map_err(|e| ErrorData::internal_error(Cow::Owned(e.to_string()), None))?;
-        Ok(CallToolResult::success(vec![Content::json(json_value)?]))
+        Ok(CallToolResult::success(vec![ContentBlock::json(
+            json_value,
+        )?]))
     }
 
     /// Helper function to create formatted response
@@ -43,7 +45,7 @@ impl ToolRouter {
     /// Route a tool call to the appropriate service method
     pub async fn route_tool_call(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         match request.name.as_ref() {
             // Search operations
@@ -88,7 +90,7 @@ impl ToolRouter {
     // Search operations
     async fn handle_search(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: SearchParam = Self::parse_params(&request)?;
 
@@ -121,7 +123,7 @@ impl ToolRouter {
 
     async fn handle_file_search(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: FileSearchParam = Self::parse_params(&request)?;
 
@@ -155,7 +157,7 @@ impl ToolRouter {
     // Replace operations
     async fn handle_replace(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: ReplaceParam = Self::parse_params(&request)?;
 
@@ -186,7 +188,7 @@ impl ToolRouter {
 
     async fn handle_file_replace(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: FileReplaceParam = Self::parse_params(&request)?;
 
@@ -227,7 +229,7 @@ impl ToolRouter {
     // Rule operations
     async fn handle_rule_search(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: RuleSearchParam = Self::parse_params(&request)?;
         let result = service.rule_search(param).await.map_err(ErrorData::from)?;
@@ -237,7 +239,7 @@ impl ToolRouter {
 
     async fn handle_rule_replace(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: RuleReplaceParam = Self::parse_params(&request)?;
         let result = service.rule_replace(param).await.map_err(ErrorData::from)?;
@@ -247,7 +249,7 @@ impl ToolRouter {
 
     async fn handle_create_rule(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: CreateRuleParam = Self::parse_params(&request)?;
         let result = service.create_rule(param).await.map_err(ErrorData::from)?;
@@ -256,7 +258,7 @@ impl ToolRouter {
 
     async fn handle_get_rule(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: GetRuleParam = Self::parse_params(&request)?;
         let result = service.get_rule(param).await.map_err(ErrorData::from)?;
@@ -265,7 +267,7 @@ impl ToolRouter {
 
     async fn handle_list_rules(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: ListRulesParam = Self::parse_params(&request)?;
         let result = service.list_rules(param).await.map_err(ErrorData::from)?;
@@ -274,7 +276,7 @@ impl ToolRouter {
 
     async fn handle_delete_rule(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: DeleteRuleParam = Self::parse_params(&request)?;
         let result = service.delete_rule(param).await.map_err(ErrorData::from)?;
@@ -283,7 +285,7 @@ impl ToolRouter {
 
     async fn handle_rule_validate(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: RuleValidateParam = Self::parse_params(&request)?;
         let result = service
@@ -296,7 +298,7 @@ impl ToolRouter {
     // Debug operations
     async fn handle_generate_ast(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: GenerateAstParam = Self::parse_params(&request)?;
         let result = service.generate_ast(param).await.map_err(ErrorData::from)?;
@@ -308,7 +310,7 @@ impl ToolRouter {
 
     async fn handle_list_languages(
         service: &AstGrepService,
-        _request: CallToolRequestParam,
+        _request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param = ListLanguagesParam {};
         let result = service
@@ -321,7 +323,7 @@ impl ToolRouter {
     // Learning operations
     async fn handle_validate_pattern(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: crate::learning::ValidatePatternParam = Self::parse_params(&request)?;
         let result = service
@@ -339,7 +341,7 @@ impl ToolRouter {
 
     async fn handle_explore_patterns(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: crate::learning::ExplorePatternParam = Self::parse_params(&request)?;
         let result = service
@@ -358,7 +360,7 @@ impl ToolRouter {
     // Refactoring operations
     async fn handle_analyze_refactoring(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: AnalyzeRefactoringParam = Self::parse_params(&request)?;
         let result = service
@@ -383,7 +385,7 @@ impl ToolRouter {
 
     async fn handle_extract_function(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: ExtractFunctionParam = Self::parse_params(&request)?;
         let result = service
@@ -413,7 +415,7 @@ impl ToolRouter {
 
     async fn handle_refactor(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: crate::refactoring::RefactoringRequest = Self::parse_params(&request)?;
         let result = service.refactor(param).await.map_err(ErrorData::from)?;
@@ -433,7 +435,7 @@ impl ToolRouter {
 
     async fn handle_validate_refactoring(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: crate::refactoring::ValidateRefactoringRequest = Self::parse_params(&request)?;
         let result = service
@@ -450,7 +452,7 @@ impl ToolRouter {
 
     async fn handle_list_refactorings(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         // Parse optional filter parameters
         let filters: Option<serde_json::Map<String, serde_json::Value>> = request.arguments.clone();
@@ -464,7 +466,7 @@ impl ToolRouter {
 
     async fn handle_get_refactoring_info(
         service: &AstGrepService,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         #[derive(serde::Deserialize)]
         struct GetRefactoringInfoParam {

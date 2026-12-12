@@ -52,10 +52,10 @@ const ALL_LANGUAGES: &[&str] = &[
 use rmcp::{
     ServerHandler,
     model::{
-        CallToolRequestParam, CallToolResult, ErrorData, GetPromptRequestParam, GetPromptResult,
-        Implementation, InitializeResult, ListPromptsResult, ListToolsResult,
-        PaginatedRequestParam, Prompt, PromptArgument, PromptMessage, PromptMessageContent,
-        PromptMessageRole, PromptsCapability, ProtocolVersion, ServerCapabilities,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ErrorData, GetPromptRequestParams,
+        GetPromptResponse, GetPromptResult, Implementation, InitializeResult, ListPromptsResult,
+        ListToolsResult, PaginatedRequestParams, Prompt, PromptArgument, PromptMessage, Role,
+        ServerCapabilities,
     },
     service::{RequestContext, RoleServer},
 };
@@ -530,25 +530,22 @@ impl AstGrepService {
 
 impl ServerHandler for AstGrepService {
     fn get_info(&self) -> InitializeResult {
-        InitializeResult {
-            protocol_version: ProtocolVersion::LATEST,
-            server_info: Implementation {
-                name: "ast-grep-mcp".to_string(),
-                version: "0.1.0".to_string(),
-            },
-            capabilities: ServerCapabilities {
-                tools: Some(rmcp::model::ToolsCapability { list_changed: Some(true) }),
-                prompts: Some(PromptsCapability { list_changed: Some(true) }),
-                ..Default::default()
-            },
-            instructions: Some("AST-Grep MCP Server: Structural code search and transformation using Tree-sitter AST patterns. Supports 20+ languages including JavaScript, TypeScript, Python, Rust, Java, Go. IMPORTANT: Use $VAR for single node captures, and $ for multiple node (list) captures. When searching/replacing, use 'search' or 'replace' for code snippets (requires 'code' parameter). Use 'file_search' or 'file_replace' for operations across files (requires 'path_pattern' parameter). For bulk changes, ALWAYS use 'file_replace' with 'dry_run: true' first to preview changes. For complex logic, use rule-based tools ('rule_search', 'rule_replace', 'validate_rule') with YAML configurations. Refer to TOOL_USAGE_GUIDE.md for comprehensive examples and advanced usage.".to_string()),
-        }
+        InitializeResult::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_tool_list_changed()
+                .enable_prompts()
+                .enable_prompts_list_changed()
+                .build(),
+        )
+        .with_server_info(Implementation::new("ast-grep-mcp", env!("CARGO_PKG_VERSION")))
+        .with_instructions("AST-Grep MCP Server: Structural code search and transformation using Tree-sitter AST patterns. Supports 20+ languages including JavaScript, TypeScript, Python, Rust, Java, Go. IMPORTANT: Use $VAR for single node captures, and $ for multiple node (list) captures. When searching/replacing, use 'search' or 'replace' for code snippets (requires 'code' parameter). Use 'file_search' or 'file_replace' for operations across files (requires 'path_pattern' parameter). For bulk changes, ALWAYS use 'file_replace' with 'dry_run: true' first to preview changes. For complex logic, use rule-based tools ('rule_search', 'rule_replace', 'validate_rule') with YAML configurations. Refer to TOOL_USAGE_GUIDE.md for comprehensive examples and advanced usage.")
     }
 
     #[tracing::instrument(skip(self, _request, _context))]
     async fn list_tools(
         &self,
-        _request: Option<PaginatedRequestParam>,
+        _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         Ok(crate::tools::ToolService::list_tools())
@@ -557,96 +554,78 @@ impl ServerHandler for AstGrepService {
     #[tracing::instrument(skip(self, request, _context), fields(tool_name = %request.name))]
     async fn call_tool(
         &self,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResult, ErrorData> {
-        // Special handling for file_search with large results
-        if request.name == "file_search" {
-            return self.handle_file_search_with_optimization(request).await;
-        }
-
-        // Special handling for list_languages which has custom implementation
-        match request.name.as_ref() {
+    ) -> Result<CallToolResponse, ErrorData> {
+        // file_search and list_languages have custom response formatting
+        let result = match request.name.as_ref() {
+            "file_search" => self.handle_file_search_with_optimization(request).await,
             "list_languages" => self.handle_list_languages_tool(request).await,
             _ => ToolRouter::route_tool_call(self, request).await,
-        }
+        };
+        result.map(Into::into)
     }
 
     async fn list_prompts(
         &self,
-        _request: Option<PaginatedRequestParam>,
+        _request: Option<PaginatedRequestParams>,
         _context: RequestContext<RoleServer>,
     ) -> Result<ListPromptsResult, ErrorData> {
-        Ok(ListPromptsResult {
-            prompts: vec![
-                Prompt {
-                    name: "pattern_help".to_string(),
-                    description: Some("Get help with AST pattern matching for a specific use case".to_string()),
-                    arguments: Some(vec![
-                        PromptArgument {
-                            name: "use_case".to_string(),
-                            description: Some("What you want to achieve (e.g., 'find all console.log statements')".to_string()),
-                            required: Some(true),
-                        },
-                        PromptArgument {
-                            name: "language".to_string(),
-                            description: Some("Programming language (javascript, python, rust, etc.)".to_string()),
-                            required: Some(true),
-                        },
-                        PromptArgument {
-                            name: "complexity".to_string(),
-                            description: Some("beginner, intermediate, or advanced".to_string()),
-                            required: Some(false),
-                        },
-                    ]),
-                },
-                Prompt {
-                    name: "pattern_debug".to_string(),
-                    description: Some("Debug why an AST pattern isn't matching as expected".to_string()),
-                    arguments: Some(vec![
-                        PromptArgument {
-                            name: "pattern".to_string(),
-                            description: Some("The AST pattern that isn't working".to_string()),
-                            required: Some(true),
-                        },
-                        PromptArgument {
-                            name: "test_code".to_string(),
-                            description: Some("Code you expected the pattern to match".to_string()),
-                            required: Some(true),
-                        },
-                        PromptArgument {
-                            name: "language".to_string(),
-                            description: Some("Programming language".to_string()),
-                            required: Some(true),
-                        },
-                    ]),
-                },
-                Prompt {
-                    name: "pattern_optimize".to_string(),
-                    description: Some("Get suggestions for optimizing an AST pattern".to_string()),
-                    arguments: Some(vec![
-                        PromptArgument {
-                            name: "pattern".to_string(),
-                            description: Some("The AST pattern to optimize".to_string()),
-                            required: Some(true),
-                        },
-                        PromptArgument {
-                            name: "goal".to_string(),
-                            description: Some("What you want to improve (performance, readability, flexibility)".to_string()),
-                            required: Some(false),
-                        },
-                    ]),
-                },
-            ],
-            ..Default::default()
-        })
+        Ok(ListPromptsResult::with_all_items(vec![
+            Prompt::new(
+                "pattern_help",
+                Some("Get help with AST pattern matching for a specific use case"),
+                Some(vec![
+                    PromptArgument::new("use_case")
+                        .with_description(
+                            "What you want to achieve (e.g., 'find all console.log statements')",
+                        )
+                        .with_required(true),
+                    PromptArgument::new("language")
+                        .with_description("Programming language (javascript, python, rust, etc.)")
+                        .with_required(true),
+                    PromptArgument::new("complexity")
+                        .with_description("beginner, intermediate, or advanced")
+                        .with_required(false),
+                ]),
+            ),
+            Prompt::new(
+                "pattern_debug",
+                Some("Debug why an AST pattern isn't matching as expected"),
+                Some(vec![
+                    PromptArgument::new("pattern")
+                        .with_description("The AST pattern that isn't working")
+                        .with_required(true),
+                    PromptArgument::new("test_code")
+                        .with_description("Code you expected the pattern to match")
+                        .with_required(true),
+                    PromptArgument::new("language")
+                        .with_description("Programming language")
+                        .with_required(true),
+                ]),
+            ),
+            Prompt::new(
+                "pattern_optimize",
+                Some("Get suggestions for optimizing an AST pattern"),
+                Some(vec![
+                    PromptArgument::new("pattern")
+                        .with_description("The AST pattern to optimize")
+                        .with_required(true),
+                    PromptArgument::new("goal")
+                        .with_description(
+                            "What you want to improve (performance, readability, flexibility)",
+                        )
+                        .with_required(false),
+                ]),
+            ),
+        ]))
     }
 
     async fn get_prompt(
         &self,
-        request: GetPromptRequestParam,
+        request: GetPromptRequestParams,
         _context: RequestContext<RoleServer>,
-    ) -> Result<GetPromptResult, ErrorData> {
+    ) -> Result<GetPromptResponse, ErrorData> {
         match request.name.as_str() {
             "pattern_help" => self.get_pattern_help_prompt(request.arguments),
             "pattern_debug" => self.get_pattern_debug_prompt(request.arguments),
@@ -656,6 +635,7 @@ impl ServerHandler for AstGrepService {
                 None,
             )),
         }
+        .map(Into::into)
     }
 }
 
@@ -663,7 +643,7 @@ impl AstGrepService {
     /// Helper method to handle file_search with response optimization
     async fn handle_file_search_with_optimization(
         &self,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: FileSearchParam = serde_json::from_value(serde_json::Value::Object(
             request.arguments.clone().unwrap_or_default(),
@@ -687,7 +667,7 @@ impl AstGrepService {
     /// Helper method to handle list_languages tool
     async fn handle_list_languages_tool(
         &self,
-        request: CallToolRequestParam,
+        request: CallToolRequestParams,
     ) -> Result<CallToolResult, ErrorData> {
         let param: ListLanguagesParam = serde_json::from_value(serde_json::Value::Object(
             request.arguments.unwrap_or_default(),
@@ -774,15 +754,11 @@ impl AstGrepService {
         // Generate a suggested pattern based on the use case
         let suggested_pattern = self.suggest_pattern_for_use_case(use_case, language);
 
-        Ok(GetPromptResult {
-            description: Some(format!("Pattern help for: {use_case}")),
-            messages: vec![PromptMessage {
-                role: PromptMessageRole::Assistant,
-                content: PromptMessageContent::Text {
-                    text: format!("{full_prompt}\n```\n{suggested_pattern}\n```"),
-                },
-            }],
-        })
+        Ok(GetPromptResult::new(vec![PromptMessage::new_text(
+            Role::Assistant,
+            format!("{full_prompt}\n```\n{suggested_pattern}\n```"),
+        )])
+        .with_description(format!("Pattern help for: {use_case}")))
     }
 
     /// Get pattern debug prompt
@@ -862,15 +838,11 @@ impl AstGrepService {
             Err(e) => format!("Error analyzing pattern: {e}"),
         };
 
-        Ok(GetPromptResult {
-            description: Some(format!("Debug analysis for pattern: {pattern}")),
-            messages: vec![PromptMessage {
-                role: PromptMessageRole::Assistant,
-                content: PromptMessageContent::Text {
-                    text: debug_content,
-                },
-            }],
-        })
+        Ok(GetPromptResult::new(vec![PromptMessage::new_text(
+            Role::Assistant,
+            debug_content,
+        )])
+        .with_description(format!("Debug analysis for pattern: {pattern}")))
     }
 
     /// Get pattern optimize prompt
@@ -930,22 +902,18 @@ impl AstGrepService {
 
         let optimized_pattern = self.suggest_optimized_pattern(pattern, goal);
 
-        Ok(GetPromptResult {
-            description: Some(format!("Optimization suggestions for: {pattern}")),
-            messages: vec![PromptMessage {
-                role: PromptMessageRole::Assistant,
-                content: PromptMessageContent::Text {
-                    text: format!(
-                        "{optimize_content}{suggestions}\n\n\
+        Ok(GetPromptResult::new(vec![PromptMessage::new_text(
+            Role::Assistant,
+            format!(
+                "{optimize_content}{suggestions}\n\n\
                          Suggested Optimized Pattern:\n```\n{optimized_pattern}\n```\n\n\
                          Additional Tips:\n\
                          - Use `validate_pattern` to test the optimized version\n\
                          - Compare match results between original and optimized\n\
                          - Consider the trade-offs for your specific use case"
-                    ),
-                },
-            }],
-        })
+            ),
+        )])
+        .with_description(format!("Optimization suggestions for: {pattern}")))
     }
 
     /// Suggest a pattern based on use case description

@@ -1,7 +1,7 @@
 use ast_grep_mcp::rules::RuleValidateParam;
 use ast_grep_mcp::tools::ToolService;
 use ast_grep_mcp::types::*;
-use rmcp::model::{CallToolRequestParam, ErrorData};
+use rmcp::model::{CallToolRequestParams, ErrorData};
 use serde_json::{Map, Value, json};
 
 #[test]
@@ -151,10 +151,7 @@ fn test_parse_param_success() {
     arguments.insert("pattern".to_string(), json!("test"));
     arguments.insert("language".to_string(), json!("javascript"));
 
-    let request = CallToolRequestParam {
-        name: "search".into(),
-        arguments: Some(arguments),
-    };
+    let request = CallToolRequestParams::new("search").with_arguments(arguments);
 
     let result: Result<SearchParam, ErrorData> = ToolService::parse_param(&request);
     assert!(result.is_ok());
@@ -171,10 +168,7 @@ fn test_parse_param_missing_field() {
     arguments.insert("code".to_string(), json!("test code"));
     // Missing pattern and language
 
-    let request = CallToolRequestParam {
-        name: "search".into(),
-        arguments: Some(arguments),
-    };
+    let request = CallToolRequestParams::new("search").with_arguments(arguments);
 
     let result: Result<SearchParam, ErrorData> = ToolService::parse_param(&request);
     assert!(result.is_err());
@@ -187,10 +181,7 @@ fn test_parse_param_wrong_type() {
     arguments.insert("pattern".to_string(), json!("test"));
     arguments.insert("language".to_string(), json!("javascript"));
 
-    let request = CallToolRequestParam {
-        name: "search".into(),
-        arguments: Some(arguments),
-    };
+    let request = CallToolRequestParams::new("search").with_arguments(arguments);
 
     let result: Result<SearchParam, ErrorData> = ToolService::parse_param(&request);
     assert!(result.is_err());
@@ -198,10 +189,7 @@ fn test_parse_param_wrong_type() {
 
 #[test]
 fn test_parse_param_no_arguments() {
-    let request = CallToolRequestParam {
-        name: "search".into(),
-        arguments: None,
-    };
+    let request = CallToolRequestParams::new("search");
 
     let result: Result<SearchParam, ErrorData> = ToolService::parse_param(&request);
     assert!(result.is_err());
@@ -518,10 +506,7 @@ fn test_parse_param_complex_types() {
     cursor.insert("is_complete".to_string(), json!(false));
     arguments.insert("cursor".to_string(), Value::Object(cursor));
 
-    let request = CallToolRequestParam {
-        name: "file_search".into(),
-        arguments: Some(arguments),
-    };
+    let request = CallToolRequestParams::new("file_search").with_arguments(arguments);
 
     let result: Result<FileSearchParam, ErrorData> = ToolService::parse_param(&request);
     assert!(result.is_ok());

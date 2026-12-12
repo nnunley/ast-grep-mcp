@@ -1,5 +1,5 @@
 use crate::types::*;
-use rmcp::model::{CallToolResult, Content};
+use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json;
 
 pub struct ResponseFormatter;
@@ -15,7 +15,7 @@ impl ResponseFormatter {
     {
         let json_value = serde_json::to_value(result)?;
 
-        let contents = vec![Content::text(summary), Content::json(json_value)?];
+        let contents = vec![ContentBlock::text(summary), ContentBlock::json(json_value)?];
 
         Ok(CallToolResult::success(contents))
     }
@@ -41,7 +41,10 @@ impl ResponseFormatter {
             });
         }
 
-        let contents = vec![Content::text(summary), Content::json(minimal_json)?];
+        let contents = vec![
+            ContentBlock::text(summary),
+            ContentBlock::json(minimal_json)?,
+        ];
 
         Ok(CallToolResult::success(contents))
     }
@@ -61,7 +64,10 @@ impl ResponseFormatter {
             "has_more": true
         });
 
-        let contents = vec![Content::text(summary), Content::json(minimal_json)?];
+        let contents = vec![
+            ContentBlock::text(summary),
+            ContentBlock::json(minimal_json)?,
+        ];
 
         Ok(CallToolResult::success(contents))
     }
