@@ -207,3 +207,56 @@ fn test_rule_management_formatting_failed() {
     assert!(summary.contains("❌ **Rule Deletion Failed**"));
     assert!(summary.contains("Rule 'nonexistent' not found"));
 }
+
+fn preview_result(dry_run: bool) -> FileReplaceResult {
+    FileReplaceResult {
+        file_results: vec![],
+        summary_results: vec![],
+        next_cursor: None,
+        total_files_found: 2,
+        dry_run,
+        total_changes: 3,
+        files_with_changes: 2,
+        preview_id: Some("abc123".to_string()),
+        skipped_files: vec![],
+        stopped_at_size_limit: false,
+    }
+}
+
+#[test]
+fn test_file_replace_summary_mentions_preview_id() {
+    let summary = ResponseFormatter::format_file_replace_result(&preview_result(true));
+    assert!(summary.contains("Preview `abc123`"), "{summary}");
+    assert!(summary.contains("preview_id: \"abc123\""), "{summary}");
+    assert!(!summary.contains("dry_run: false"), "{summary}");
+}
+
+#[test]
+fn test_file_replace_summary_mentions_size_limit_and_skips() {
+    let mut result = preview_result(true);
+    result.stopped_at_size_limit = true;
+    result.skipped_files = vec![SkippedFile {
+        file_path: "big.js".to_string(),
+        stored_bytes: 20_000_000,
+    }];
+    let summary = ResponseFormatter::format_file_replace_result(&result);
+    assert!(
+        summary.contains("This page stopped at the 16 MiB preview limit; pass `next_cursor` as `cursor` for the rest."),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("big.js was too large to preview (20000000 bytes); rewrite it with `dry_run: false` and `path_pattern` set to that file, or edit it directly."),
+        "{summary}"
+    );
+    assert!(
+        summary.contains("2 (1 in the preview, 1 skipped)"),
+        "{summary}"
+    );
+}
+
+#[test]
+fn test_file_replace_summary_for_applied_preview() {
+    let summary = ResponseFormatter::format_file_replace_result(&preview_result(false));
+    assert!(summary.contains("Applied preview `abc123`."), "{summary}");
+    assert!(!summary.contains("call again"), "{summary}");
+}

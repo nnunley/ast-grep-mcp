@@ -9,7 +9,8 @@ use crate::response_formatter::ResponseFormatter;
 use crate::rules::*;
 use crate::types::*;
 
-use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ErrorData};
+use crate::preview::file_uri;
+use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ErrorData, Resource};
 use serde::de::DeserializeOwned;
 use std::borrow::Cow;
 
@@ -42,6 +43,28 @@ impl ToolRouter {
         ResponseFormatter::create_formatted_response(result, summary)
             .map_err(|e| ErrorData::internal_error(Cow::Owned(e.to_string()), None))
     }
+
+    /// Formatted replace response, plus one resource link per file of a dry run's stored preview.
+    fn replace_response(
+        service: &AstGrepService,
+        result: &FileReplaceResult,
+        summary: String,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut response = Self::create_formatted_response(result, summary)?;
+        if let Some(id) = result.preview_id.as_deref().filter(|_| result.dry_run)
+            && let Some(preview) = service.previews().get(id)
+        {
+            for (n, file) in preview.files.iter().enumerate() {
+                response.content.push(ContentBlock::resource_link(
+                    Resource::new(file_uri(id, n), file.path.clone())
+                        .with_description(format!("{} changes", file.changes))
+                        .with_mime_type("text/x-diff"),
+                ));
+            }
+        }
+        Ok(response)
+    }
+
     /// Route a tool call to the appropriate service method
     pub async fn route_tool_call(
         service: &AstGrepService,
@@ -255,7 +278,7 @@ impl ToolRouter {
 
         let result = service.file_replace(param).await.map_err(ErrorData::from)?;
         let summary = ResponseFormatter::format_file_replace_result(&result);
-        Self::create_formatted_response(&result, summary)
+        Self::replace_response(service, &result, summary)
     }
 
     // Rule operations
@@ -283,7 +306,7 @@ impl ToolRouter {
         }
         let result = service.rule_replace(param).await.map_err(ErrorData::from)?;
         let summary = ResponseFormatter::format_file_replace_result(&result);
-        Self::create_formatted_response(&result, summary)
+        Self::replace_response(service, &result, summary)
     }
 
     async fn handle_create_rule(

@@ -225,17 +225,48 @@ impl ResponseFormatter {
             );
         }
 
-        let mut summary = if result.dry_run {
+        let skipped = result.skipped_files.len();
+        let counts = if skipped > 0 {
+            let files = result.files_with_changes;
+            let in_preview = files.saturating_sub(skipped);
+            let total = result.total_changes;
             format!(
-                "🔄 **File Replace Preview** (dry run, nothing written)\n\n📁 **Files that would change**: {}\n✅ **Total changes**: {}\n\nCall again with `dry_run: false` to apply.\n",
-                result.files_with_changes, result.total_changes
+                "📁 **Files that would change**: {files} ({in_preview} in the preview, {skipped} skipped)\n✅ **Total changes**: {total} (including the skipped files)\n"
             )
         } else {
-            format!(
+            let files = result.files_with_changes;
+            let total = result.total_changes;
+            format!("📁 **Files that would change**: {files}\n✅ **Total changes**: {total}\n")
+        };
+
+        let mut summary = match (&result.preview_id, result.dry_run) {
+            (Some(id), true) => format!(
+                "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nPreview `{id}`: read the linked resources for each file's diff, then call again with `preview_id: \"{id}\"` to apply exactly this preview.\n"
+            ),
+            (None, true) => format!(
+                "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nCall again with `dry_run: false` to apply.\n"
+            ),
+            (Some(id), false) => format!(
+                "🔄 **File Replace Results**\n\nApplied preview `{id}`.\n\n📁 **Files modified**: {}\n✅ **Total changes**: {}\n",
+                result.files_with_changes, result.total_changes
+            ),
+            (None, false) => format!(
                 "🔄 **File Replace Results**\n\n📁 **Files modified**: {}\n✅ **Total changes**: {}\n",
                 result.files_with_changes, result.total_changes
-            )
+            ),
         };
+        if result.stopped_at_size_limit {
+            summary.push_str("\nThis page stopped at the 16 MiB preview limit; pass `next_cursor` as `cursor` for the rest.\n");
+        }
+        for skipped_file in &result.skipped_files {
+            let SkippedFile {
+                file_path,
+                stored_bytes,
+            } = skipped_file;
+            summary.push_str(&format!(
+                "\n{file_path} was too large to preview ({stored_bytes} bytes); rewrite it with `dry_run: false` and `path_pattern` set to that file, or edit it directly.\n"
+            ));
+        }
 
         // Check if we're in summary mode (only summary_results populated)
         if !result.summary_results.is_empty() && result.file_results.is_empty() {

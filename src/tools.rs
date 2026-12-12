@@ -48,7 +48,7 @@ impl ToolService {
             ),
             tool(
                 "file_replace",
-                "Rewrite code in files by syntax structure. Variables captured in the pattern are reused in the replacement, for example pattern 'console.log($$$ARGS)' with replacement 'logger.debug($$$ARGS)'. By default this is a preview: nothing is written until you call it again with dry_run: false. Pattern rules are the same as file_search.",
+                "Rewrite code in files by syntax structure. Variables captured in the pattern are reused in the replacement, for example pattern 'console.log($$$ARGS)' with replacement 'logger.debug($$$ARGS)'. By default this is a preview: nothing is written, the result links one diff resource per file and carries a preview_id; call again with only that preview_id to apply exactly what you reviewed. Without preview_id, path_pattern, pattern, replacement and language are required. dry_run defaults to true and must not be true with preview_id. Pattern rules are the same as file_search.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -61,7 +61,8 @@ impl ToolService {
                         "context": { "type": "string", "description": "Surrounding code to parse the fragment in, used in place of pattern when selector is set. Has no effect without selector" },
                         "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum number of files processed per call. When more remain, the result has a next_cursor to pass back as cursor" },
                         "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Skip files larger than this many bytes" },
-                        "dry_run": { "type": "boolean", "default": true, "description": "true (default) previews the changes; false writes them to the files" },
+                        "dry_run": { "type": "boolean", "default": true, "description": "true (default) previews the changes and stores the preview; false writes them to the files. Must not be true together with preview_id" },
+                        "preview_id": { "type": "string", "description": "The preview_id from an earlier dry run. Applies exactly that stored preview, and fails if any file changed since. Pass it alone; do not combine it with other fields" },
                         "summary_only": { "type": "boolean", "default": false, "description": "Return change counts per file instead of every diff; use for large rewrites" },
                         "include_samples": { "type": "boolean", "default": false, "description": "With summary_only, include the first few changes per file" },
                         "max_samples": { "type": "integer", "default": 3, "minimum": 1, "maximum": 20, "description": "Number of sample changes per file when include_samples is set" },
@@ -75,7 +76,7 @@ impl ToolService {
                             "required": ["last_file_path", "is_complete"]
                         }
                     },
-                    "required": ["path_pattern", "pattern", "replacement", "language"]
+                    "required": []
                 }),
             ),
             tool(
@@ -143,7 +144,7 @@ impl ToolService {
             ),
             tool(
                 "rule_replace",
-                "Rewrite files with an ast-grep YAML rule that has a fix field. Use it when the match needs conditions a single pattern cannot express. The fix may use single-node variables ($NAME) captured by the rule, not $$$NAME. By default this is a preview: nothing is written until dry_run is false.",
+                "Rewrite files with an ast-grep YAML rule that has a fix field. Use it when the match needs conditions a single pattern cannot express. The fix may use single-node variables ($NAME) captured by the rule, not $$$NAME. By default this is a preview: nothing is written, the result links one diff resource per file and carries a preview_id; call again with only that preview_id to apply exactly what you reviewed. Without preview_id, rule_config is required. dry_run defaults to true and must not be true with preview_id.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -151,7 +152,8 @@ impl ToolService {
                         "path_pattern": { "type": "string", "description": "A file path, a directory, or a glob relative to the project root. Omit to process every file under the project root" },
                         "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum number of files processed per call" },
                         "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824 },
-                        "dry_run": { "type": "boolean", "default": true, "description": "If true (default), only show preview. If false, actually modify files." },
+                        "dry_run": { "type": "boolean", "default": true, "description": "If true (default), only show preview and store it. If false, actually modify files. Must not be true together with preview_id" },
+                        "preview_id": { "type": "string", "description": "The preview_id from an earlier dry run. Applies exactly that stored preview, and fails if any file changed since. Pass it alone; do not combine it with other fields" },
                         "summary_only": { "type": "boolean", "default": false, "description": "If true, only return summary statistics" },
                         "cursor": {
                             "type": "object",
@@ -162,7 +164,7 @@ impl ToolService {
                             "required": ["last_file_path", "is_complete"]
                         }
                     },
-                    "required": ["rule_config"]
+                    "required": []
                 }),
             ),
             tool(

@@ -548,3 +548,19 @@ async fn test_every_listed_tool_is_routed() {
         }
     }
 }
+
+#[test]
+fn test_replace_tools_accept_preview_id_alone() {
+    let result = ToolService::list_tools();
+    for name in ["file_replace", "rule_replace"] {
+        let tool = result.tools.iter().find(|t| t.name == name).unwrap();
+        let schema = &tool.input_schema;
+        assert!(schema["properties"]["preview_id"].is_object(), "{name}");
+        assert!(
+            schema["required"].as_array().is_none_or(|r| r.is_empty()),
+            "{name} must not require fields, or preview_id alone is rejected"
+        );
+        let description = tool.description.as_ref().unwrap();
+        assert!(description.contains("preview_id") && description.contains("required"));
+    }
+}
