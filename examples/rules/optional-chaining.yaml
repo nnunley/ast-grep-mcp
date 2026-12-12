@@ -3,7 +3,5 @@ message: "Use optional chaining instead of defensive checks"
 severity: info
 language: typescript
 rule:
-  any:
-    - pattern: $PROP && $PROP()
-    - pattern: $PROP && $PROP($$ARGS)
-fix: $PROP?.()
+  pattern: $PROP && $PROP($$$ARGS)
+fix: $PROP?.($$$ARGS)

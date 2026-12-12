@@ -3,7 +3,7 @@
 id: modernize-var-to-const
 language: javascript
 message: "Replace var with const for variables that are never reassigned"
-severity: suggestion
+severity: hint
 rule:
   pattern: "var $NAME = $VALUE"
 fix: "const $NAME = $VALUE"

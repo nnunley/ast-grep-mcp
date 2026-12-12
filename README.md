@@ -11,7 +11,7 @@ ast-grep-mcp is a Model Context Protocol (MCP) server that gives AI assistants a
 - **Structural search and rewrite.** Patterns are code with holes; `$NAME` matches one node and `$$$NAME` matches zero or more.
 - **Reviewable rewrites.** `file_replace` and `rule_replace` preview by default, return a diff per file, and apply exactly the preview you reviewed.
 - **Paged results.** `max_results` limits the files per call, and `next_cursor` continues where the call stopped.
-- **YAML rules.** Rules express conditions that one pattern cannot: kind, regex, `not`, `any`, `all`, and relational rules such as `inside` and `has`.
+- **YAML rules.** Rules express conditions that one pattern cannot: kind, regex, `not`, `any`, `all`, relational rules such as `inside` and `has`, and `constraints`.
 - **Project rules.** The server reads rule directories from `sgconfig.yml` and stores the rules you create.
 - **Many languages.** `list_languages` returns the names accepted by the `language` parameter.
 
@@ -248,21 +248,26 @@ fix: const $NAME = $VALUE;
 
 A rule's `fix` replaces the whole matched node, so a statement pattern that ends in `;` needs a `fix` that ends in `;` too.
 
-A rule's `rule` field accepts `pattern`, `kind`, `regex`, `not`, `any`, `all`, `inside`, `has`, `follows`, and `precedes`. Write relational rules as members of an `all` list:
+Rules follow ast-grep's own semantics. The `rule` field accepts `pattern`, `kind`, `regex`, `not`, `any`, `all`, `inside`, `has`, `follows`, and `precedes`, and relational keys can sit beside `pattern`. A `fix` may use `$NAME` and `$$$NAME`. `constraints` limit what a metavariable may match:
 
 ```yaml
 id: log-in-function
 language: javascript
 rule:
-  all:
-    - pattern: console.log($ARG)
-    - inside:
-        kind: function_declaration
+  pattern: console.log($ARG)
+  inside:
+    kind: function_declaration
+    stopBy: end
+constraints:
+  ARG:
+    kind: string
 ```
 
-Check a rule with `validate_rule` before using it with `rule_search` or `rule_replace`. A `fix` may use single-node variables (`$NAME`) but not `$$$NAME`; use `file_replace` for those. The rule's `constraints` field is not supported. [examples/README.md](examples/README.md) shows each tool call.
+`has` and `inside` look only at the direct child or parent unless you add `stopBy: end`. A rule runs only on files of its `language`, and honours its `files` and `ignores` globs.
 
-`create_rule` stores a rule under its `id` in the rules directory. `list_rules`, `get_rule`, and `delete_rule` manage stored rules.
+A rule is checked strictly, with ast-grep's error messages: `id` and `language` are required and unknown keys are rejected. A rule with `severity: off` makes `rule_search` and `rule_replace` return an error. Check a rule with `validate_rule` before using it with `rule_search` or `rule_replace`. [examples/README.md](examples/README.md) shows each tool call.
+
+`create_rule` stores a rule under its `id` in the rules directory. `list_rules`, `get_rule`, and `delete_rule` manage stored rules. A rule without `severity` lists as `hint`, ast-grep's default. `list_rules` includes a stored file that fails to parse, with its error, and `get_rule` returns the rule as ast-grep parses it, plus an `error` for a broken file.
 
 ## Command-line testing
 
@@ -279,8 +284,6 @@ ast-grep-mcp generate-ast --language javascript --code "function test() {}"
 ## Known limitations
 
 - Searching JavaScript or CSS embedded in HTML or Vue files is not supported. Search such files with the host language.
-- A rule's `constraints` field is ignored. Use `regex`, `not`, and `all` instead.
-- A rule's `fix` rejects `$$$NAME` variables.
 
 [docs/ROADMAP.md](docs/ROADMAP.md) lists these and the other open work, in priority order.
 

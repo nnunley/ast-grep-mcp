@@ -227,21 +227,26 @@ rule:
 fix: const $NAME = $VALUE;
 ```
 
-A rule's `fix` replaces the whole matched node, so a statement pattern that ends in `;` needs a `fix` that ends in `;`. A `fix` may use `$NAME` variables but not `$$$NAME`; use `file_replace` for those.
+A rule's `fix` replaces the whole matched node, so a statement pattern that ends in `;` needs a `fix` that ends in `;`. A `fix` may use `$NAME` and `$$$NAME` variables.
 
-`rule` accepts `pattern`, `kind`, `regex`, `not`, `any`, `all`, `inside`, `has`, `follows`, and `precedes`. Write relational rules as members of an `all` list:
+Rules follow ast-grep's own semantics. `rule` accepts `pattern`, `kind`, `regex`, `not`, `any`, `all`, `inside`, `has`, `follows`, and `precedes`, and relational keys can sit beside `pattern`. `constraints` limit what a metavariable may match:
 
 ```yaml
 id: log-in-function
 language: javascript
 rule:
-  all:
-    - pattern: console.log($ARG)
-    - inside:
-        kind: function_declaration
+  pattern: console.log($ARG)
+  inside:
+    kind: function_declaration
+    stopBy: end
+constraints:
+  ARG:
+    kind: string
 ```
 
-The `constraints` field is not supported.
+`has` and `inside` look only at the direct child or parent unless you add `stopBy: end`. A rule runs only on files of its `language`, and honours its `files` and `ignores` globs.
+
+A rule is checked strictly, with ast-grep's error messages: `id` and `language` are required and unknown keys are rejected. A rule with `severity: off` makes `rule_search` and `rule_replace` return an error.
 
 Check the rule first:
 
@@ -257,7 +262,7 @@ Check the rule first:
 
 Then run it with `rule_search` or `rule_replace`, passing the YAML as `rule_config`. `path_pattern` is optional; without it the rule covers every file under the project root.
 
-`create_rule` stores a rule under its `id` (set `overwrite: true` to replace one). `list_rules` filters by `language` and `severity`, `get_rule` returns the YAML, and `delete_rule` removes it. The server also loads rules from the `ruleDirs` of an `sgconfig.yml`.
+`create_rule` stores a rule under its `id` (set `overwrite: true` to replace one). `list_rules` filters by `language` and `severity` and lists a stored file that fails to parse with its error; a rule without `severity` lists as `hint`. `get_rule` returns the rule as ast-grep parses it, plus an `error` for a broken file, and `delete_rule` removes it. The server also loads rules from the `ruleDirs` of an `sgconfig.yml`.
 
 ## Best practices
 

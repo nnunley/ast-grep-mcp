@@ -10,18 +10,6 @@ on, rather than "smart" features that duplicate what the model already does.
 
 These make the server do something other than what it says.
 
-- **Rule `constraints` are ignored.** A rule's `constraints` field has no effect
-  on matching. *In progress.*
-- **Relational keys beside `pattern` are ignored.** `inside`, `has`, `follows`
-  and `precedes` written in the same rule object as `pattern` have no effect;
-  they work only inside `all`. ast-grep applies them together. *In progress.*
-- **A rule `fix` drops a trailing `;`** unless the `fix` text includes it.
-  Investigate whether this is the server or ast-grep's match-length behaviour
-  (the same upstream bug leaves `bar(),)` when rewriting `foo(a,)` at the
-  `ast`, `relaxed` and `signature` strictness levels).
-- **Deep files are skipped silently.** The directory walk stops at depth 10
-  (`src/search.rs`, `max_depth(10)`), so a glob or directory search misses
-  anything deeper and says nothing.
 - **A pattern that doesn't parse reports "No matches".** For example
   `function (` should return an error that says the pattern is invalid.
 
@@ -77,6 +65,16 @@ From the old README roadmap:
   out-of-root paths now say what to do next. The unparseable-pattern case
   above remains.
 - **Paging**: `next_cursor` no longer skips a file at each page boundary.
+
+From the rule engine move onto `ast-grep-config` (December 2026):
+
+- **Rule `constraints`**: they now limit what a metavariable matches.
+- **Relational keys beside `pattern`**: `inside`, `has`, `follows` and
+  `precedes` work in the same rule object as `pattern`, as in ast-grep.
+- **A rule `fix` and a trailing `;`**: a `fix` that ends in `;` keeps it, as in
+  ast-grep; the fix replaces the whole match.
+- **Deep files skipped silently**: the directory walk no longer stops at
+  depth 10.
 
 Not planned: pattern performance profiling and progress reporting for batch
 operations. Nothing so far shows agents need them.
