@@ -6,7 +6,8 @@
 use crate::errors::ServiceError;
 use crate::search_match::SearchMatches;
 use crate::types::{
-    CursorResult, FileMatchResult, FileSearchParam, FileSearchResult, MatchResult, MatchStrictness,
+    ChangeResult, CursorResult, FileMatchResult, FileSearchParam, FileSearchResult, MatchResult,
+    MatchStrictness,
 };
 use ast_grep_core::tree_sitter::StrDoc;
 use ast_grep_core::{AstGrep, Pattern};
@@ -140,24 +141,74 @@ impl PatternMatcher {
         lang: Language,
         options: MatchOptions<'_>,
     ) -> Result<String, ServiceError> {
-        let ast = AstGrep::new(code, lang);
-        let pattern = self.resolve_pattern(pattern, lang, options)?;
-
-        // Apply replacements
-        let edits = ast.root().replace_all(pattern, replacement);
+        let edits = self.replacement_edits(code, pattern, replacement, lang, options)?;
         let mut result = code.to_string();
 
         // Apply edits in reverse order to maintain correct offsets
-        for edit in edits.into_iter().rev() {
-            let start = edit.position;
-            let end = start + edit.deleted_length;
-            result.replace_range(
-                start..end,
-                std::str::from_utf8(&edit.inserted_text).unwrap(),
-            );
+        for (start, end, inserted) in edits.into_iter().rev() {
+            result.replace_range(start..end, &inserted);
         }
 
         Ok(result)
+    }
+
+    /// Every edit the replacement makes, as a changed `ChangeResult` per edit: `old_text` is
+    /// the replaced source, `new_text` the inserted text, positions are 0-based line and
+    /// character column. Uses the same edits as `replace_with_options`.
+    pub fn replacement_changes(
+        &self,
+        code: &str,
+        pattern: &str,
+        replacement: &str,
+        lang: Language,
+        options: MatchOptions<'_>,
+    ) -> Result<Vec<ChangeResult>, ServiceError> {
+        let edits = self.replacement_edits(code, pattern, replacement, lang, options)?;
+        let line_starts: Vec<usize> = std::iter::once(0)
+            .chain(code.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        let position = |offset: usize| {
+            let line = line_starts.partition_point(|&start| start <= offset) - 1;
+            (line, code[line_starts[line]..offset].chars().count())
+        };
+        Ok(edits
+            .into_iter()
+            .map(|(start, end, inserted)| {
+                let (start_line, start_col) = position(start);
+                let (end_line, end_col) = position(end);
+                ChangeResult {
+                    start_line,
+                    end_line,
+                    start_col,
+                    end_col,
+                    old_text: code[start..end].to_string(),
+                    new_text: inserted,
+                }
+            })
+            .collect())
+    }
+
+    /// The edits (start byte, end byte, inserted text) that `replacement` makes to `code`.
+    fn replacement_edits(
+        &self,
+        code: &str,
+        pattern: &str,
+        replacement: &str,
+        lang: Language,
+        options: MatchOptions<'_>,
+    ) -> Result<Vec<(usize, usize, String)>, ServiceError> {
+        let ast = AstGrep::new(code, lang);
+        let pattern = self.resolve_pattern(pattern, lang, options)?;
+        ast.root()
+            .replace_all(pattern, replacement)
+            .into_iter()
+            .map(|edit| {
+                let inserted = String::from_utf8(edit.inserted_text).map_err(|e| {
+                    ServiceError::ParserError(format!("Replacement is not valid UTF-8: {e}"))
+                })?;
+                Ok((edit.position, edit.position + edit.deleted_length, inserted))
+            })
+            .collect()
     }
 
     /// Build the matcher for a request.

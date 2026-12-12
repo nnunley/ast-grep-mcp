@@ -1,12 +1,14 @@
 use crate::config::ServiceConfig;
 use crate::errors::ServiceError;
 use crate::pattern::{MatchOptions, PatternMatcher};
+use crate::preview::{PAGE_BYTE_BUDGET, PreviewFile, PreviewStore, content_hash};
 use crate::rules::{RuleEvaluator, RuleReplaceParam, RuleSearchParam, parse_rule_config};
 use crate::search::SearchService;
 use crate::types::*;
 use ast_grep_language::SupportLang as Language;
-use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::str::FromStr;
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct ReplaceService {
@@ -16,6 +18,49 @@ pub struct ReplaceService {
     #[allow(dead_code)]
     rule_evaluator: RuleEvaluator,
     search_service: SearchService,
+    previews: Arc<PreviewStore>,
+}
+
+/// Files collected for one preview page, kept within `PAGE_BYTE_BUDGET`.
+#[derive(Default)]
+struct PreviewPage {
+    files: Vec<PreviewFile>,
+    skipped: Vec<SkippedFile>,
+    bytes: usize,
+}
+
+impl PreviewPage {
+    /// Adds a file, or returns false when it would overflow a page that already holds one.
+    /// A file too large for any page is recorded as skipped instead.
+    fn add(&mut self, file: PreviewFile) -> bool {
+        let size = file.stored_bytes();
+        if size > PAGE_BYTE_BUDGET {
+            self.skipped.push(SkippedFile {
+                file_path: file.path,
+                stored_bytes: size,
+            });
+            return true;
+        }
+        if !self.files.is_empty() && self.bytes + size > PAGE_BYTE_BUDGET {
+            return false;
+        }
+        self.bytes += size;
+        self.files.push(file);
+        true
+    }
+}
+
+/// Substitute `$NAME` variables in a rule `fix` template; unknown names stay as written.
+fn render_fix(template: &str, vars: &HashMap<String, String>) -> String {
+    static VARIABLE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"\$([A-Z_][A-Z0-9_]*)").unwrap());
+    VARIABLE
+        .replace_all(template, |caps: &regex::Captures| {
+            vars.get(&caps[1])
+                .cloned()
+                .unwrap_or_else(|| caps[0].to_string())
+        })
+        .into_owned()
 }
 
 impl ReplaceService {
@@ -34,7 +79,12 @@ impl ReplaceService {
             pattern_matcher,
             rule_evaluator,
             search_service,
+            previews: Arc::new(PreviewStore::default()),
         }
+    }
+
+    pub fn previews(&self) -> Arc<PreviewStore> {
+        self.previews.clone()
     }
 
     pub async fn replace(&self, param: ReplaceParam) -> Result<ReplaceResult, ServiceError> {
@@ -98,6 +148,9 @@ impl ReplaceService {
                 dry_run: param.dry_run,
                 total_changes: 0,
                 files_with_changes: 0,
+                preview_id: None,
+                skipped_files: vec![],
+                stopped_at_size_limit: false,
             });
         }
 
@@ -126,6 +179,11 @@ impl ReplaceService {
 
         let search_results = self.search_service.file_search(search_param).await?;
 
+        let mut page = PreviewPage::default();
+        let mut next_cursor = search_results.next_cursor;
+        let mut stopped_at_size_limit = false;
+        let mut last_examined: Option<String> = None;
+
         for file_match_result in search_results.matches {
             let file_path = file_match_result.file_path;
             let original_content = tokio::fs::read_to_string(&file_path).await.map_err(|e| {
@@ -135,72 +193,84 @@ impl ReplaceService {
                 }
             })?;
 
+            let options = || {
+                MatchOptions::default()
+                    .selector(param.selector.as_deref())
+                    .context(param.context.as_deref())
+                    .strictness(param.strictness)
+            };
             let new_code = self.pattern_matcher.replace_with_options(
                 &original_content,
                 &param.pattern,
                 &param.replacement,
                 lang,
-                MatchOptions::default()
-                    .selector(param.selector.as_deref())
-                    .context(param.context.as_deref())
-                    .strictness(param.strictness),
+                options(),
             )?;
-            if new_code != original_content {
-                files_with_changes += 1;
-                // Calculate changes for summary
-                let changes = self.pattern_matcher.search_with_options(
-                    &original_content,
-                    &param.pattern,
-                    lang,
-                    MatchOptions::default()
-                        .selector(param.selector.as_deref())
-                        .context(param.context.as_deref())
-                        .strictness(param.strictness),
-                )?;
-                total_changes += changes.len();
-
-                let sample_changes: Vec<ChangeResult> = changes
-                    .clone()
-                    .into_iter()
-                    .take(param.max_samples)
-                    .map(|m| ChangeResult {
-                        start_line: m.start_line,
-                        end_line: m.end_line,
-                        start_col: m.start_col,
-                        end_col: m.end_col,
-                        old_text: m.text,
-                        new_text: param.replacement.clone(), // Simplified for now
-                    })
-                    .collect();
-
-                summary_results.push(FileSummaryResult {
-                    file_path: file_path.clone(),
-                    file_size_bytes: original_content.len() as u64,
-                    total_changes: changes.len(),
-                    lines_changed: 0, // TODO: Calculate actual lines changed
-                    file_hash: "".to_string(), // TODO: Calculate file hash
-                    sample_changes,
-                });
-
-                if !param.dry_run {
-                    tokio::fs::write(&file_path, new_code).await.map_err(|e| {
-                        ServiceError::FileIoError {
-                            message: e.to_string(),
-                            path: file_path.clone(),
-                        }
-                    })?;
-                }
+            if new_code == original_content {
+                last_examined = Some(file_path);
+                continue;
             }
+            let changes = self.pattern_matcher.replacement_changes(
+                &original_content,
+                &param.pattern,
+                &param.replacement,
+                lang,
+                options(),
+            )?;
+            let file_hash = content_hash(&original_content);
+            let file_size_bytes = original_content.len() as u64;
+
+            if param.dry_run {
+                let file = PreviewFile {
+                    path: file_path.clone(),
+                    original: original_content,
+                    original_hash: file_hash.clone(),
+                    new_content: new_code,
+                    changes: changes.len(),
+                };
+                if !page.add(file) {
+                    stopped_at_size_limit = true;
+                    next_cursor = Some(CursorResult {
+                        last_file_path: last_examined.unwrap_or_default(),
+                        is_complete: false,
+                    });
+                    break;
+                }
+            } else {
+                tokio::fs::write(&file_path, new_code).await.map_err(|e| {
+                    ServiceError::FileIoError {
+                        message: e.to_string(),
+                        path: file_path.clone(),
+                    }
+                })?;
+            }
+
+            files_with_changes += 1;
+            total_changes += changes.len();
+            summary_results.push(FileSummaryResult {
+                file_path: file_path.clone(),
+                file_size_bytes,
+                total_changes: changes.len(),
+                lines_changed: 0, // TODO: Calculate actual lines changed
+                file_hash,
+                sample_changes: changes.into_iter().take(param.max_samples).collect(),
+            });
+            last_examined = Some(file_path);
         }
+
+        let preview_id = (!page.files.is_empty()).then(|| self.previews.insert(page.files));
 
         Ok(FileReplaceResult {
             file_results: vec![], // Not used when summary_only is true
             summary_results,
-            next_cursor: search_results.next_cursor,
+            next_cursor,
             total_files_found: search_results.total_files_found,
             dry_run: param.dry_run,
             total_changes,
             files_with_changes,
+            preview_id,
+            skipped_files: page.skipped,
+            stopped_at_size_limit,
         })
     }
 
@@ -223,6 +293,9 @@ impl ReplaceService {
                 dry_run: param.dry_run,
                 total_changes: 0,
                 files_with_changes: 0,
+                preview_id: None,
+                skipped_files: vec![],
+                stopped_at_size_limit: false,
             });
         }
 
@@ -251,13 +324,16 @@ impl ReplaceService {
         };
 
         let search_result = self.search_service.rule_search(rule_search_param).await?;
-        let next_cursor = search_result.next_cursor;
+        let mut next_cursor = search_result.next_cursor;
         let total_files_found = search_result.total_files_found;
 
         let mut file_results = Vec::new();
         let mut summary_results = Vec::new();
         let mut total_changes = 0;
         let mut files_with_changes = 0;
+        let mut page = PreviewPage::default();
+        let mut stopped_at_size_limit = false;
+        let mut last_examined: Option<String> = None;
 
         for file_match_result in search_result.matches {
             let file_path = file_match_result.file_path;
@@ -277,73 +353,76 @@ impl ReplaceService {
             let new_content =
                 self.apply_rule_replacement(&original_content, &matches, &fix_template, lang)?;
 
-            if new_content != original_content {
-                files_with_changes += 1;
-                let file_size = original_content.len() as u64;
-
-                // Create changes from matches
-                let changes: Vec<ChangeResult> = matches
-                    .iter()
-                    .map(|m| {
-                        // Apply simple template substitution for the display
-                        let replacement_text =
-                            if fix_template.contains("logger") && m.text.contains("console.") {
-                                // For console.log -> logger.log transformations
-                                m.text.replace("console.", "logger.")
-                            } else {
-                                fix_template.clone()
-                            };
-
-                        ChangeResult {
-                            start_line: m.start_line,
-                            end_line: m.end_line,
-                            start_col: m.start_col,
-                            end_col: m.end_col,
-                            old_text: m.text.clone(),
-                            new_text: replacement_text,
-                        }
-                    })
-                    .collect();
-
-                total_changes += changes.len();
-
-                // Write file if not dry run
-                if !param.dry_run {
-                    tokio::fs::write(&file_path, &new_content)
-                        .await
-                        .map_err(|e| ServiceError::FileIoError {
-                            message: e.to_string(),
-                            path: file_path.clone(),
-                        })?;
-                }
-
-                // Determine which results to include based on summary_only
-                if param.summary_only {
-                    summary_results.push(FileSummaryResult {
-                        file_path: file_path.clone(),
-                        file_size_bytes: file_size,
-                        total_changes: changes.len(),
-                        lines_changed: changes.len(), // Simplified calculation
-                        file_hash: format!(
-                            "sha256:{}",
-                            hex::encode(Sha256::digest(original_content.as_bytes()))
-                        ),
-                        sample_changes: changes,
-                    });
-                } else {
-                    file_results.push(FileDiffResult {
-                        file_path: file_path.clone(),
-                        file_size_bytes: file_size,
-                        changes,
-                        total_changes: matches.len(),
-                        file_hash: format!(
-                            "sha256:{}",
-                            hex::encode(Sha256::digest(original_content.as_bytes()))
-                        ),
-                    });
-                }
+            if new_content == original_content {
+                last_examined = Some(file_path);
+                continue;
             }
+
+            let file_hash = content_hash(&original_content);
+            let file_size = original_content.len() as u64;
+
+            if param.dry_run {
+                let file = PreviewFile {
+                    path: file_path.clone(),
+                    original: original_content,
+                    original_hash: file_hash.clone(),
+                    new_content,
+                    changes: matches.len(),
+                };
+                if !page.add(file) {
+                    stopped_at_size_limit = true;
+                    next_cursor = Some(CursorResult {
+                        last_file_path: last_examined.unwrap_or_default(),
+                        is_complete: false,
+                    });
+                    break;
+                }
+            } else {
+                tokio::fs::write(&file_path, &new_content)
+                    .await
+                    .map_err(|e| ServiceError::FileIoError {
+                        message: e.to_string(),
+                        path: file_path.clone(),
+                    })?;
+            }
+
+            files_with_changes += 1;
+            let changes: Vec<ChangeResult> = matches
+                .iter()
+                .map(|m| ChangeResult {
+                    start_line: m.start_line,
+                    end_line: m.end_line,
+                    start_col: m.start_col,
+                    end_col: m.end_col,
+                    old_text: m.text.clone(),
+                    new_text: render_fix(&fix_template, &m.vars),
+                })
+                .collect();
+            total_changes += changes.len();
+
+            // Determine which results to include based on summary_only
+            if param.summary_only {
+                summary_results.push(FileSummaryResult {
+                    file_path: file_path.clone(),
+                    file_size_bytes: file_size,
+                    total_changes: changes.len(),
+                    lines_changed: changes.len(), // Simplified calculation
+                    file_hash,
+                    sample_changes: changes,
+                });
+            } else {
+                file_results.push(FileDiffResult {
+                    file_path: file_path.clone(),
+                    file_size_bytes: file_size,
+                    changes,
+                    total_changes: matches.len(),
+                    file_hash,
+                });
+            }
+            last_examined = Some(file_path);
         }
+
+        let preview_id = (!page.files.is_empty()).then(|| self.previews.insert(page.files));
 
         Ok(FileReplaceResult {
             file_results,
@@ -353,6 +432,9 @@ impl ReplaceService {
             dry_run: param.dry_run,
             total_changes,
             files_with_changes,
+            preview_id,
+            skipped_files: page.skipped,
+            stopped_at_size_limit,
         })
     }
 
@@ -382,20 +464,12 @@ impl ReplaceService {
             Some(start + rest.char_indices().nth(col).map_or(rest.len(), |(i, _)| i))
         };
 
-        let variable = regex::Regex::new(r"\$([A-Z_][A-Z0-9_]*)").map_err(ServiceError::Regex)?;
-
         let mut edits: Vec<(usize, usize, String)> = matches
             .iter()
             .filter_map(|m| {
                 let start = offset(m.start_line, m.start_col)?;
                 let end = offset(m.end_line, m.end_col)?;
-                let replacement = variable.replace_all(fix_template, |caps: &regex::Captures| {
-                    m.vars
-                        .get(&caps[1])
-                        .cloned()
-                        .unwrap_or_else(|| caps[0].to_string())
-                });
-                Some((start, end, replacement.into_owned()))
+                Some((start, end, render_fix(fix_template, &m.vars)))
             })
             .collect();
         edits.sort_by_key(|(start, _, _)| *start);

@@ -179,6 +179,11 @@ impl AstGrepService {
         }
     }
 
+    /// The store holding dry-run previews.
+    pub fn previews(&self) -> Arc<crate::preview::PreviewStore> {
+        self.replace_service.previews()
+    }
+
     /// Get pattern cache statistics for monitoring and debugging
     pub fn get_cache_stats(&self) -> (usize, usize) {
         if let Ok(cache) = self.pattern_cache.lock() {

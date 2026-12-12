@@ -518,6 +518,22 @@ pub struct FileReplaceResult {
     pub total_changes: usize,
     /// Number of files that had at least one change
     pub files_with_changes: usize,
+    /// Id of the stored preview, set by dry runs that found changes
+    #[serde(default)]
+    pub preview_id: Option<String>,
+    /// Files too large to preview; a later apply does not write them
+    #[serde(default)]
+    pub skipped_files: Vec<SkippedFile>,
+    /// True when the page ended early to stay within the preview size budget
+    #[serde(default)]
+    pub stopped_at_size_limit: bool,
+}
+
+/// A changed file left out of a preview because it alone exceeds the page size budget.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SkippedFile {
+    pub file_path: String,
+    pub stored_bytes: usize,
 }
 
 /// Detailed diff information for a single file.
