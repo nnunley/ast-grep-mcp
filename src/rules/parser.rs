@@ -30,7 +30,7 @@ pub fn parse_rule_config_enum(content: &str) -> Result<RuleConfigEnum, ServiceEr
     }
 
     Err(ServiceError::ParserError(
-        "Rule configuration must be valid YAML or JSON".to_string(),
+        "The rule must be valid YAML or JSON".to_string(),
     ))
 }
 
@@ -46,7 +46,7 @@ pub fn parse_rule_config(content: &str) -> Result<RuleConfig, ServiceError> {
     }
 
     Err(ServiceError::ParserError(
-        "Rule configuration must be valid YAML or JSON".to_string(),
+        "The rule must be valid YAML or JSON".to_string(),
     ))
 }
 
@@ -59,13 +59,15 @@ pub fn validate_rule_config(content: &str) -> Result<Vec<String>, ServiceError> 
             // Validate language
             if Language::from_str(&rule.language).is_err() {
                 let lang = &rule.language;
-                errors.push(format!("Unsupported language: {lang}"));
+                errors.push(format!(
+                    "Unsupported language `{lang}`. Call list_languages for the accepted names."
+                ));
             }
 
             // Validate rule structure
             if !has_valid_rule_condition(&rule.rule) {
                 errors.push(
-                    "Rule must have at least one valid condition (pattern, kind, regex, etc.)"
+                    "A rule needs at least one valid condition (pattern, kind, regex, inside, has, not, any or all)"
                         .to_string(),
                 );
             }
@@ -75,12 +77,12 @@ pub fn validate_rule_config(content: &str) -> Result<Vec<String>, ServiceError> 
                 && !matches!(severity.as_str(), "error" | "warning" | "info")
             {
                 errors.push(format!(
-                    "Invalid severity '{severity}'. Must be 'error', 'warning', or 'info'"
+                    "Invalid severity '{severity}'. Use 'error', 'warning' or 'info'"
                 ));
             }
         }
         Err(e) => {
-            errors.push(format!("Failed to parse rule configuration: {e}"));
+            errors.push(format!("Could not parse the rule: {e}"));
         }
     }
 

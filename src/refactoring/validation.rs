@@ -258,7 +258,7 @@ impl ValidationEngine {
         // This is a simplified implementation
         for file_match in &search_results.matches {
             if file_match.matches.is_empty() {
-                return Ok(Some("Pattern does not match any valid scope".to_string()));
+                return Ok(Some("The pattern matches no valid scope".to_string()));
             }
         }
 
@@ -285,7 +285,9 @@ impl ValidationEngine {
                 return ValidateRefactoringResponse {
                     is_valid: false,
                     matches: vec![],
-                    errors: Some(vec![format!("Unsupported language: {}", language)]),
+                    errors: Some(vec![format!(
+                        "Unsupported language `{language}`. Call list_languages for the accepted names."
+                    )]),
                     expected_result: None,
                 };
             }
@@ -329,7 +331,8 @@ impl ValidationEngine {
         // Generate expected transformation result
         let expected_result = if !matches.is_empty() {
             // This is simplified - full implementation would apply the actual transformation
-            Some(format!("Would transform {} matches", matches.len()))
+            let count = crate::response_formatter::counted(matches.len(), "match", "matches");
+            Some(format!("Would transform {count}"))
         } else {
             None
         };

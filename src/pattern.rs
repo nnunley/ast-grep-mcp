@@ -238,8 +238,8 @@ impl PatternMatcher {
                 lang,
             ),
             (None, Some(_)) => Err(ServiceError::ParserError(
-                "`context` only takes effect together with `selector`. Pass the node kind to \
-                 match as `selector` (generate_ast lists node kinds), or drop `context`."
+                "`context` requires `selector`. Pass the node kind to match as `selector` \
+                 (generate_ast lists node kinds), or drop `context`."
                     .to_string(),
             )),
             (None, None) => self.get_or_create_pattern(pattern, lang),

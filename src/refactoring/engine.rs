@@ -39,9 +39,9 @@ impl RefactoringEngine {
         request: &RefactoringRequest,
     ) -> Result<RefactoringResponse, ServiceError> {
         let options = request.options.as_ref();
-        let language = options.and_then(|o| o.language.as_ref()).ok_or_else(|| {
-            ServiceError::Internal("Language must be specified in options".to_string())
-        })?;
+        let language = options
+            .and_then(|o| o.language.as_ref())
+            .ok_or_else(|| ServiceError::Internal("options.language is required".to_string()))?;
 
         // Determine the pattern to use
         let pattern = if let Some(ref pattern_example) = request.pattern_example {
@@ -80,9 +80,7 @@ impl RefactoringEngine {
                 changes_preview: None,
                 applied: false,
                 error: None,
-                warnings: Some(vec![
-                    "No matches found for the specified pattern".to_string(),
-                ]),
+                warnings: Some(vec!["The pattern matched nothing".to_string()]),
             });
         }
 

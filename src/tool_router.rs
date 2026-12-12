@@ -127,7 +127,7 @@ impl ToolRouter {
         if param.code.is_empty() {
             return Err(ErrorData::invalid_params(
                 Cow::Borrowed(
-                    "The 'search' tool requires the 'code' parameter. If you intend to search across files, please use the 'file_search' tool and provide a 'path_pattern'.",
+                    "The 'search' tool requires the 'code' parameter. To search files, use the 'file_search' tool with a 'path_pattern'.",
                 ),
                 None,
             ));
@@ -139,7 +139,7 @@ impl ToolRouter {
         {
             return Err(ErrorData::invalid_params(
                 Cow::Borrowed(
-                    "The 'search' tool operates on code snippets and does not accept 'path_pattern'. If you intend to search across files, please use the 'file_search' tool.",
+                    "The 'search' tool works on code snippets and takes no 'path_pattern'. To search files, use the 'file_search' tool.",
                 ),
                 None,
             ));
@@ -160,7 +160,7 @@ impl ToolRouter {
         if param.path_pattern.is_empty() {
             return Err(ErrorData::invalid_params(
                 Cow::Borrowed(
-                    "The 'file_search' tool requires the 'path_pattern' parameter. If you intend to search a code snippet, please use the 'search' tool and provide a 'code' parameter.",
+                    "The 'file_search' tool requires the 'path_pattern' parameter. To search a code snippet, use the 'search' tool with a 'code' parameter.",
                 ),
                 None,
             ));
@@ -172,7 +172,7 @@ impl ToolRouter {
         {
             return Err(ErrorData::invalid_params(
                 Cow::Borrowed(
-                    "The 'file_search' tool operates on files and does not accept a 'code' parameter. If you intend to search a code snippet, please use the 'search' tool.",
+                    "The 'file_search' tool works on files and takes no 'code' parameter. To search a code snippet, use the 'search' tool.",
                 ),
                 None,
             ));
@@ -194,7 +194,7 @@ impl ToolRouter {
         if param.code.is_empty() {
             return Err(ErrorData::invalid_params(
                 Cow::Borrowed(
-                    "The 'replace' tool requires the 'code' parameter. If you intend to replace across files, please use the 'file_replace' tool and provide a 'path_pattern'.",
+                    "The 'replace' tool requires the 'code' parameter. To replace in files, use the 'file_replace' tool with a 'path_pattern'.",
                 ),
                 None,
             ));
@@ -204,7 +204,7 @@ impl ToolRouter {
         {
             return Err(ErrorData::invalid_params(
                 Cow::Borrowed(
-                    "The 'replace' tool operates on code snippets and does not accept 'path_pattern'. If you intend to replace across files, please use the 'file_replace' tool.",
+                    "The 'replace' tool works on code snippets and takes no 'path_pattern'. To replace in files, use the 'file_replace' tool.",
                 ),
                 None,
             ));
@@ -246,7 +246,7 @@ impl ToolRouter {
         if param.preview_id.is_none() && param.path_pattern.is_empty() {
             return Err(ErrorData::invalid_params(
                 Cow::Borrowed(
-                    "The 'file_replace' tool requires the 'path_pattern' parameter. If you intend to replace a code snippet, please use the 'replace' tool and provide a 'code' parameter.",
+                    "The 'file_replace' tool requires the 'path_pattern' parameter. To replace in a code snippet, use the 'replace' tool with a 'code' parameter.",
                 ),
                 None,
             ));
@@ -275,7 +275,7 @@ impl ToolRouter {
         {
             return Err(ErrorData::invalid_params(
                 Cow::Borrowed(
-                    "The 'file_replace' tool operates on files and does not accept a 'code' parameter. If you intend to replace a code snippet, please use the 'replace' tool.",
+                    "The 'file_replace' tool works on files and takes no 'code' parameter. To replace in a code snippet, use the 'replace' tool.",
                 ),
                 None,
             ));
@@ -415,10 +415,10 @@ impl ToolRouter {
             .await
             .map_err(ErrorData::from)?;
         let summary = format!(
-            "Found {} patterns (of {} total available). Learning path has {} steps",
-            result.patterns.len(),
+            "Found {} of {} available. Learning path: {}",
+            counted(result.patterns.len(), "pattern", "patterns"),
             result.total_available,
-            result.learning_path.len()
+            counted(result.learning_path.len(), "step", "steps")
         );
         Self::create_formatted_response(&result, summary)
     }
@@ -435,10 +435,18 @@ impl ToolRouter {
             .map_err(ErrorData::from)?;
 
         let summary = format!(
-            "Refactoring analysis complete: {} external reads, {} external writes, {} side effects detected. {} function.",
-            result.external_reads.len(),
-            result.external_writes.len(),
-            result.side_effects.len(),
+            "Refactoring analysis found {}, {} and {}. {} function.",
+            counted(
+                result.external_reads.len(),
+                "external read",
+                "external reads"
+            ),
+            counted(
+                result.external_writes.len(),
+                "external write",
+                "external writes"
+            ),
+            counted(result.side_effects.len(), "side effect", "side effects"),
             if result.suggested_signature.is_pure {
                 "Pure"
             } else {
@@ -460,20 +468,28 @@ impl ToolRouter {
             .map_err(ErrorData::from)?;
 
         let summary = format!(
-            "Function extraction {}: {} external parameters, {} side effects. Generated function '{}' with {} analysis.",
+            "Function extraction {}: {}, {}. Generated {} function '{}'.",
             if result.success {
-                "successful"
+                "succeeded"
             } else {
                 "failed"
             },
-            result.analysis.external_reads.len(),
-            result.analysis.side_effects.len(),
-            result.analysis.suggested_signature.name,
+            counted(
+                result.analysis.external_reads.len(),
+                "external parameter",
+                "external parameters"
+            ),
+            counted(
+                result.analysis.side_effects.len(),
+                "side effect",
+                "side effects"
+            ),
             if result.analysis.suggested_signature.is_pure {
                 "pure"
             } else {
                 "impure"
-            }
+            },
+            result.analysis.suggested_signature.name,
         );
 
         Self::create_formatted_response(&result, summary)
@@ -486,12 +502,15 @@ impl ToolRouter {
         let param: crate::refactoring::RefactoringRequest = Self::parse_params(&request)?;
         let result = service.refactor(param).await.map_err(ErrorData::from)?;
         let summary = format!(
-            "Refactoring {}: {} matches in {} files{}",
+            "Refactoring {}: {} in {}{}",
             if result.applied { "applied" } else { "preview" },
-            result.matches_found,
-            result.files_affected.len(),
+            counted(result.matches_found, "match", "matches"),
+            counted(result.files_affected.len(), "file", "files"),
             if let Some(ref preview) = result.changes_preview {
-                format!(" ({} lines affected)", preview.total_lines_affected)
+                format!(
+                    " ({} affected)",
+                    counted(preview.total_lines_affected, "line", "lines")
+                )
             } else {
                 String::new()
             }
@@ -509,9 +528,9 @@ impl ToolRouter {
             .await
             .map_err(ErrorData::from)?;
         let summary = format!(
-            "Refactoring validation {}: {} matches found",
+            "Refactoring validation {}: {} found",
             if result.is_valid { "passed" } else { "failed" },
-            result.matches.len()
+            counted(result.matches.len(), "match", "matches")
         );
         Self::create_formatted_response(&result, summary)
     }

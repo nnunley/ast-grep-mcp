@@ -184,7 +184,7 @@ impl PromptGenerator {
     ) -> String {
         if validation_result.is_valid {
             format!(
-                "✅ Pattern `{}` is working! Complexity: {:.1}/1.0",
+                "✅ Pattern `{}` works. Complexity: {:.1}/1.0",
                 pattern, validation_result.analysis.complexity_score
             )
         } else {
@@ -192,16 +192,16 @@ impl PromptGenerator {
             let main_issue = issues
                 .first()
                 .map(String::as_str)
-                .unwrap_or("Pattern didn't match test code");
+                .unwrap_or("The pattern did not match the test code");
 
             format!(
-                "⚠️  Pattern issue: {} | Hint: {}",
+                "⚠️ Pattern issue: {} | Hint: {}",
                 main_issue,
                 validation_result
                     .learning_insights
                     .first()
                     .map(|i| &i.actionable_tip)
-                    .unwrap_or(&"Try adjusting the pattern structure".to_string())
+                    .unwrap_or(&"Adjust the pattern structure".to_string())
             )
         }
     }

@@ -445,9 +445,9 @@ impl SearchService {
         let path = std::path::Path::new(file_path);
         let canonical_path = path
             .canonicalize()
-            .map_err(|e| ServiceError::Internal(format!("Failed to canonicalize path: {e}")))?;
+            .map_err(|e| ServiceError::Internal(format!("Could not resolve path: {e}")))?;
         let absolute_path = std::path::absolute(path)
-            .map_err(|e| ServiceError::Internal(format!("Failed to make path absolute: {e}")))?;
+            .map_err(|e| ServiceError::Internal(format!("Could not make path absolute: {e}")))?;
 
         for root in &self.config.root_directories {
             if let Ok(canonical_root) = root.canonicalize()
@@ -458,7 +458,7 @@ impl SearchService {
         }
 
         Err(ServiceError::Internal(
-            "File is outside allowed directories".to_string(),
+            "The file is outside the allowed directories".to_string(),
         ))
     }
 }

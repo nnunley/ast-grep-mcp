@@ -52,7 +52,7 @@ impl ServiceError {
     ) -> Self {
         ServiceError::ParserError(format!(
             "Invalid {language} pattern `{pattern}`: {err} A pattern must parse as exactly one \
-             syntax node. For a fragment that only parses inside other code (a method, an \
+             syntax node. For a fragment that parses only inside other code (a method, an \
              object property, several statements), put the fragment inside enough surrounding \
              code to parse and pass the node kind to match as `selector`; generate_ast shows \
              node kinds."
