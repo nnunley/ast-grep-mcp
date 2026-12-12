@@ -363,6 +363,11 @@ async fn test_failed_write_restores_and_keeps_preview() {
     let service = service_in(&dir);
     let id = preview_id(&service).await;
     fs::set_permissions(&b, fs::Permissions::from_mode(0o444)).unwrap();
+    if fs::OpenOptions::new().append(true).open(&b).is_ok() {
+        // Running as root: read-only does not stop the write, so nothing to test.
+        fs::set_permissions(&b, fs::Permissions::from_mode(0o644)).unwrap();
+        return;
+    }
 
     let outcome = service.file_replace(apply_param(&id)).await;
     fs::set_permissions(&b, fs::Permissions::from_mode(0o644)).unwrap();
@@ -436,4 +441,65 @@ async fn test_rule_replace_handler_requires_rule_config_without_preview_id() {
         .unwrap_err();
 
     assert!(err.message.contains("rule_config"), "{}", err.message);
+}
+
+#[tokio::test]
+async fn test_preview_paths_are_absolute() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.js"), "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let id = preview_id(&service).await;
+
+    let preview = service.previews().get(&id).unwrap();
+
+    assert!(std::path::Path::new(&preview.files[0].path).is_absolute());
+}
+
+#[tokio::test]
+async fn test_file_replace_handler_requires_fields_without_preview_id() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    fs::write(&a, "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+    let full = serde_json::json!({
+        "path_pattern": "**/*.js", "pattern": "console.log($A)",
+        "replacement": "logger.debug($A)", "language": "javascript", "dry_run": false,
+    });
+
+    for field in ["pattern", "replacement", "language"] {
+        let mut args = full.clone();
+        args.as_object_mut().unwrap().remove(field);
+        let err = route(&service, "file_replace", args).await.unwrap_err();
+        assert!(
+            err.message.contains(field) && err.message.contains("unless preview_id"),
+            "{field}: {}",
+            err.message
+        );
+    }
+    let mut args = full.clone();
+    args["pattern"] = serde_json::json!("");
+    let err = route(&service, "file_replace", args).await.unwrap_err();
+    assert!(err.message.contains("pattern"), "{}", err.message);
+    assert_eq!(fs::read_to_string(&a).unwrap(), "console.log('a');\n");
+}
+
+#[tokio::test]
+async fn test_explicit_empty_replacement_deletes_matches() {
+    let dir = TempDir::new().unwrap();
+    let a = dir.path().join("a.js");
+    fs::write(&a, "console.log('a');\n").unwrap();
+    let service = service_in(&dir);
+
+    route(
+        &service,
+        "file_replace",
+        serde_json::json!({
+            "path_pattern": "**/*.js", "pattern": "console.log($A)",
+            "replacement": "", "language": "javascript", "dry_run": false,
+        }),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(fs::read_to_string(&a).unwrap(), ";\n");
 }

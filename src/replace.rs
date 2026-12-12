@@ -159,21 +159,28 @@ impl ReplaceService {
             let Err(error) = tokio::fs::write(&file.path, &file.new_content).await else {
                 continue;
             };
+            // The failing file may have been truncated before the error, so it is
+            // restored too. Then every file touched is re-read to prove the restore.
+            let touched = &preview.files[..=written];
+            for done in touched {
+                let _ = tokio::fs::write(&done.path, &done.original).await;
+            }
             let mut stuck = Vec::new();
-            for done in &preview.files[..written] {
-                if tokio::fs::write(&done.path, &done.original).await.is_err() {
-                    stuck.push(done.path.as_str());
+            for done in touched {
+                match tokio::fs::read_to_string(&done.path).await {
+                    Ok(now) if content_hash(&now) == done.original_hash => {}
+                    _ => stuck.push(done.path.as_str()),
                 }
             }
             let path = &file.path;
             let message = if stuck.is_empty() {
                 format!(
-                    "Could not write {path}: {error}. Files already written were restored; nothing changed. The preview is kept."
+                    "Could not write {path}: {error}. Files already written were restored and checked; nothing changed. The preview is kept."
                 )
             } else {
                 let files = stuck.join(", ");
                 format!(
-                    "Could not write {path}: {error}. Restoring failed for these files, which still hold the new content: {files}. The preview is kept."
+                    "Could not write {path}: {error}. Restoring failed for these files, which no longer hold their original content: {files}. The preview is kept."
                 )
             };
             return Err(ServiceError::Internal(message));

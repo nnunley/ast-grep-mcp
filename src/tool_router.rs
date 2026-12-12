@@ -223,6 +223,25 @@ impl ToolRouter {
                 None,
             ));
         }
+        if param.preview_id.is_none() {
+            let has_replacement = request
+                .arguments
+                .as_ref()
+                .is_some_and(|args| args.contains_key("replacement"));
+            let missing = [
+                ("pattern", param.pattern.is_empty()),
+                ("language", param.language.is_empty()),
+                ("replacement", !has_replacement),
+            ];
+            if let Some((field, _)) = missing.iter().find(|(_, absent)| *absent) {
+                return Err(ErrorData::invalid_params(
+                    Cow::Owned(format!(
+                        "file_replace requires {field} unless preview_id is given"
+                    )),
+                    None,
+                ));
+            }
+        }
         if let Some(args) = &request.arguments
             && args.contains_key("code")
         {
