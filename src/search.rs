@@ -229,7 +229,7 @@ impl SearchService {
 
         // Apply cursor filtering and max_results limit
         let cursor_filter = cursor.as_ref().map(|c| c.last_file_path.clone());
-        let mut paginated_files = Vec::new();
+        let mut paginated_files: Vec<(String, u64)> = Vec::new();
         let mut files_processed_count = 0;
 
         for (path_str, file_size) in sorted_files.into_iter() {
@@ -240,9 +240,13 @@ impl SearchService {
             }
 
             if files_processed_count >= max_results {
-                // We've reached the limit for this page, set cursor for next page
+                // Page is full and this file remains: resume after the last file included
+                let last_included = paginated_files
+                    .last()
+                    .map(|(path, _)| path.clone())
+                    .unwrap_or_default();
                 let next_cursor = Some(CursorResult {
-                    last_file_path: path_str,
+                    last_file_path: last_included,
                     is_complete: false,
                 });
                 let files_count = paginated_files.len();

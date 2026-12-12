@@ -261,3 +261,37 @@ async fn test_file_search_no_files_found() {
         0
     );
 }
+
+#[tokio::test]
+async fn test_file_search_cursor_visits_every_file_once() {
+    let (service, temp_dir) = create_test_search_service();
+    for i in 1..=5 {
+        create_test_file(temp_dir.path(), &format!("f{i}.js"), "console.log('x');");
+    }
+    let mut seen = Vec::new();
+    let mut cursor = None;
+    loop {
+        let param = FileSearchParam {
+            path_pattern: "*.js".to_string(),
+            pattern: "console.log($A)".to_string(),
+            language: "javascript".to_string(),
+            max_results: 2,
+            cursor: cursor.clone(),
+            ..Default::default()
+        };
+        let result = service.file_search(param).await.unwrap();
+        seen.extend(result.matches.iter().map(|f| f.file_path.clone()));
+        match result.next_cursor {
+            Some(c) if !c.is_complete => {
+                cursor = Some(CursorParam {
+                    last_file_path: c.last_file_path,
+                    is_complete: false,
+                })
+            }
+            _ => break,
+        }
+    }
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 5);
+}
