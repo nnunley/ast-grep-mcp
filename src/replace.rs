@@ -19,6 +19,8 @@ pub struct ReplaceService {
     rule_evaluator: RuleEvaluator,
     search_service: SearchService,
     previews: Arc<PreviewStore>,
+    /// Held for a whole apply and around every plain write, so file writes never interleave.
+    write_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Files collected for one preview page, kept within `PAGE_BYTE_BUDGET`.
@@ -80,6 +82,7 @@ impl ReplaceService {
             rule_evaluator,
             search_service,
             previews: Arc::new(PreviewStore::default()),
+            write_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
@@ -136,6 +139,9 @@ impl ReplaceService {
     /// preview was made from. If a write fails, files already written are restored.
     /// The preview is removed only after every file was written.
     pub async fn apply_preview(&self, id: &str) -> Result<FileReplaceResult, ServiceError> {
+        // Held through check, write, restore and removal: a second apply of a preview
+        // of the same file must see the first one's result, not the original content.
+        let _guard = self.write_lock.lock().await;
         let preview = self
             .previews
             .get(id)
@@ -265,6 +271,13 @@ impl ReplaceService {
         };
 
         let search_results = self.search_service.file_search(search_param).await?;
+
+        // A plain write holds the lock from read to write, so it cannot interleave with an apply.
+        let _guard = if param.dry_run {
+            None
+        } else {
+            Some(self.write_lock.lock().await)
+        };
 
         let mut page = PreviewPage::default();
         let mut next_cursor = search_results.next_cursor;
@@ -416,6 +429,13 @@ impl ReplaceService {
         let search_result = self.search_service.rule_search(rule_search_param).await?;
         let mut next_cursor = search_result.next_cursor;
         let total_files_found = search_result.total_files_found;
+
+        // A plain write holds the lock from read to write, so it cannot interleave with an apply.
+        let _guard = if param.dry_run {
+            None
+        } else {
+            Some(self.write_lock.lock().await)
+        };
 
         let mut file_results = Vec::new();
         let mut summary_results = Vec::new();

@@ -292,6 +292,51 @@ async fn test_two_previews_of_same_file() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_concurrent_applies_of_same_file_write_exactly_one() {
+    for round in 0..20 {
+        let dir = TempDir::new().unwrap();
+        let a = dir.path().join("a.js");
+        fs::write(&a, "console.log('a');\n").unwrap();
+        let service = service_in(&dir);
+        let first = preview_id(&service).await;
+        let mut other = replace_param();
+        other.replacement = "logger.warn($A)".to_string();
+        let second = service
+            .file_replace(other)
+            .await
+            .unwrap()
+            .preview_id
+            .expect("preview id");
+
+        let (one, two) = tokio::join!(
+            service.file_replace(apply_param(&first)),
+            service.file_replace(apply_param(&second)),
+        );
+
+        let (winner, content) = match (one, two) {
+            (Ok(_), Err(err)) | (Err(err), Ok(_)) => {
+                assert!(err.to_string().contains("a.js"), "round {round}: {err}");
+                let ok_first = service.previews().get(&first).is_none();
+                (
+                    ok_first,
+                    if ok_first {
+                        "logger.debug('a');\n"
+                    } else {
+                        "logger.warn('a');\n"
+                    },
+                )
+            }
+            other => panic!("round {round}: expected exactly one Ok, got {other:?}"),
+        };
+        assert_eq!(
+            fs::read_to_string(&a).unwrap(),
+            content,
+            "round {round}: file must hold the successful preview (first won: {winner})"
+        );
+    }
+}
+
 #[tokio::test]
 async fn test_preview_from_rule_replace_applies_via_file_replace() {
     let dir = TempDir::new().unwrap();
