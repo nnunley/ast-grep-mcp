@@ -185,7 +185,6 @@ impl SearchService {
                 let pattern_clone = effective_glob_pattern.clone();
                 let glob_set_clone = glob_set.clone();
                 WalkDir::new(root_dir)
-                    .max_depth(10)
                     .into_iter()
                     .filter_map(|e| e.ok())
                     .filter(|e| e.file_type().is_file())

@@ -331,3 +331,26 @@ async fn test_max_results_zero_still_advances() {
 
     assert_eq!(seen.len(), 3, "every file is reached: {seen:?}");
 }
+
+#[tokio::test]
+async fn test_file_search_finds_deeply_nested_files() {
+    let (service, temp_dir) = create_test_search_service();
+
+    // 12 directory levels, deeper than the walk used to descend
+    create_test_file(
+        temp_dir.path(),
+        "a/b/c/d/e/f/g/h/i/j/k/deep.js",
+        "console.log(1);",
+    );
+
+    let param = FileSearchParam {
+        path_pattern: "**/*.js".to_string(),
+        pattern: "console.log($VAR)".to_string(),
+        language: "javascript".to_string(),
+        ..Default::default()
+    };
+
+    let result = service.file_search(param).await.unwrap();
+    assert_eq!(result.matches.len(), 1, "deep file must be found");
+    assert!(result.matches[0].file_path.ends_with("deep.js"));
+}
