@@ -4,7 +4,7 @@
 id: rename_symbol
 name: Rename Symbol
 category: organizing_code
-description: Rename variables, functions, or classes consistently across their scope
+description: Rename a variable, function or class consistently across its scope
 supported_languages: 
   - javascript
   - typescript

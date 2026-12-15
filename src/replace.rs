@@ -157,7 +157,7 @@ impl ReplaceService {
         if !changed.is_empty() {
             let files = changed.join(", ");
             return Err(ServiceError::Internal(format!(
-                "Nothing was written. These files changed or are missing since the preview: {files}. Run the dry run again to get a new preview."
+                "Nothing was written. These files have changed or gone missing since the preview: {files}. Run the dry run again to get a new preview."
             )));
         }
 
@@ -181,12 +181,12 @@ impl ReplaceService {
             let path = &file.path;
             let message = if stuck.is_empty() {
                 format!(
-                    "Could not write {path}: {error}. Files already written were restored and checked; nothing changed. The preview is kept."
+                    "Could not write {path}: {error}. The files already written were restored and checked, so nothing changed. The preview is kept."
                 )
             } else {
                 let files = stuck.join(", ");
                 format!(
-                    "Could not write {path}: {error}. Restoring failed for these files, which no longer hold their original content: {files}. The preview is kept."
+                    "Could not write {path}: {error}. Restoring failed; these files no longer hold their original content: {files}. The preview is kept."
                 )
             };
             return Err(ServiceError::Internal(message));
@@ -406,7 +406,7 @@ impl ReplaceService {
 
         if rule.fix.is_none() {
             return Err(ServiceError::ParserError(
-                "Rule must have a 'fix' field for replacement".to_string(),
+                "A rule passed to rule_replace must have a 'fix' field".to_string(),
             ));
         }
 
@@ -559,7 +559,7 @@ impl ReplaceService {
         if fix_template.contains("$$$") {
             return Err(ServiceError::ParserError(
                 "A rule `fix` cannot use multi-node variables ($$$NAME) yet. Capture the part \
-                 to keep with single-node variables, or use file_replace, which supports $$$NAME."
+                 to keep in single-node variables, or use file_replace, which supports $$$NAME."
                     .to_string(),
             ));
         }

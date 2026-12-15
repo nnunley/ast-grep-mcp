@@ -43,7 +43,7 @@ use ast_grep_mcp::{
     ast_grep_service::AstGrepService, config::ServiceConfig, types::*,
 };
 
-/// AST-Grep MCP Server - Structural code search and transformation
+/// ast-grep MCP server: search and rewrite code by syntax structure
 #[derive(Parser, Debug)]
 #[command(name = "ast-grep-mcp")]
 #[command(about = "Model Context Protocol server for ast-grep with CLI testing support")]
@@ -58,11 +58,11 @@ struct Args {
 
 #[derive(Parser, Debug)]
 struct GlobalArgs {
-    /// Root directories to search in (can be specified multiple times)
+    /// Root directory to search; repeat the flag to add more
     #[arg(
         short = 'd',
         long = "root-dir",
-        help = "Root directory to search in (default: current directory)",
+        help = "Root directory to search; repeat the flag to add more (default: current directory)",
         value_name = "PATH"
     )]
     root_directories: Vec<PathBuf>,
@@ -75,19 +75,19 @@ struct GlobalArgs {
     )]
     max_file_size: u64,
 
-    /// Maximum number of concurrent file operations
+    /// Maximum concurrent file operations
     #[arg(
         long = "max-concurrency",
         default_value = "10",
-        help = "Maximum number of concurrent file operations"
+        help = "Maximum concurrent file operations"
     )]
     max_concurrency: usize,
 
-    /// Maximum number of results to return per search
+    /// Maximum results returned per search
     #[arg(
         long = "limit",
         default_value = "1000",
-        help = "Maximum number of results to return per search"
+        help = "Maximum results returned per search"
     )]
     limit: usize,
 
@@ -99,11 +99,11 @@ struct GlobalArgs {
     )]
     rules_directory: Option<PathBuf>,
 
-    /// Maximum number of compiled patterns to cache
+    /// Maximum compiled patterns to cache
     #[arg(
         long = "pattern-cache-size",
         default_value = "1000",
-        help = "Maximum number of compiled patterns to cache"
+        help = "Maximum compiled patterns to cache"
     )]
     pattern_cache_size: usize,
 
@@ -120,7 +120,7 @@ struct GlobalArgs {
 enum Commands {
     /// Start MCP server (default mode)
     Serve,
-    /// Search for patterns in code
+    /// Search a code string or file for a pattern
     Search {
         /// Pattern to search for
         #[arg(short, long)]
@@ -135,7 +135,7 @@ enum Commands {
         #[arg(short, long)]
         file: Option<PathBuf>,
     },
-    /// Search files using ast-grep patterns
+    /// Search files for a pattern
     FileSearch {
         /// Pattern to search for
         #[arg(short, long)]
@@ -143,34 +143,34 @@ enum Commands {
         /// Programming language
         #[arg(short, long)]
         language: String,
-        /// Path pattern (glob)
+        /// Glob of the files to process
         #[arg(long, default_value = "**/*")]
         path_pattern: String,
         /// Maximum results
         #[arg(long, default_value = "100")]
         max_results: usize,
     },
-    /// Search files using rules
+    /// Search files with a YAML rule
     RuleSearch {
         /// Rule file path
         #[arg(short, long)]
         rule: PathBuf,
-        /// Path pattern (glob)
+        /// Glob of the files to process
         #[arg(long)]
         path_pattern: Option<String>,
         /// Maximum results
         #[arg(long, default_value = "100")]
         max_results: usize,
     },
-    /// Replace patterns in files using rules
+    /// Rewrite files with a YAML rule
     RuleReplace {
         /// Rule file path
         #[arg(short, long)]
         rule: PathBuf,
-        /// Path pattern (glob)
+        /// Glob of the files to process
         #[arg(long)]
         path_pattern: Option<String>,
-        /// Actually modify files (default: dry run)
+        /// Write the changes to the files (default: preview only)
         #[arg(long)]
         apply: bool,
         /// Show summary only
@@ -180,7 +180,7 @@ enum Commands {
         #[arg(long, default_value = "100")]
         max_results: usize,
     },
-    /// Generate AST for code
+    /// Print the syntax tree of code
     GenerateAst {
         /// Programming language
         #[arg(short, long)]
@@ -192,21 +192,21 @@ enum Commands {
         #[arg(short, long)]
         file: Option<PathBuf>,
     },
-    /// Analyze code fragment for refactoring potential (extract function analysis)
+    /// Analyze a code fragment as a candidate for extraction into a function
     AnalyzeRefactoring {
         /// Programming language
         #[arg(short, long)]
         language: String,
-        /// Code fragment to extract
+        /// The code fragment to extract
         #[arg(long)]
         fragment: String,
-        /// Full context code
+        /// The complete function, method or class containing the fragment
         #[arg(long)]
         context: Option<String>,
         /// File containing the full context
         #[arg(short, long)]
         file: Option<PathBuf>,
-        /// Line range for fragment in format "start:end" (1-based, inclusive)
+        /// Line range of the fragment as "start:end" (1-based, inclusive)
         #[arg(long)]
         fragment_lines: Option<String>,
     },

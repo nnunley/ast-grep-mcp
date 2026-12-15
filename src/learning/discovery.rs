@@ -100,7 +100,7 @@ impl DiscoveryService {
             "python" => include_str!("../data/patterns/python.json"),
             _ => {
                 return Err(ServiceError::Internal(format!(
-                    "Unsupported language: {language}"
+                    "The pattern catalog has no `{language}` patterns; it covers javascript, rust and python."
                 )));
             }
         };

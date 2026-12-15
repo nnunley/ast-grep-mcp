@@ -114,9 +114,9 @@ impl RefactoringCatalog {
         request: &RefactoringRequest,
     ) -> Result<&RefactoringDefinition, ServiceError> {
         let definition = self.get(&request.refactoring_id).ok_or_else(|| {
+            let id = &request.refactoring_id;
             ServiceError::Internal(format!(
-                "Unknown refactoring ID: {}",
-                request.refactoring_id
+                "Unknown refactoring id `{id}`. list_refactorings shows the valid ids."
             ))
         })?;
 

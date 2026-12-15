@@ -4,6 +4,13 @@ use serde_json;
 
 pub struct ResponseFormatter;
 
+/// A count with its noun in the right number: `counted(1, "change", "changes")` is
+/// "1 change", `counted(3, "change", "changes")` is "3 changes".
+pub fn counted(count: usize, singular: &str, plural: &str) -> String {
+    let noun = if count == 1 { singular } else { plural };
+    format!("{count} {noun}")
+}
+
 impl ResponseFormatter {
     /// Create a formatted response with both JSON data and human-readable text
     pub fn create_formatted_response<T>(
@@ -28,7 +35,7 @@ impl ResponseFormatter {
         // For large results, only return the summary to avoid token limits
         // Include minimal JSON data with cursor information for pagination
         let mut minimal_json = serde_json::json!({
-            "summary": "Full JSON data omitted due to size - use smaller max_results or pagination",
+            "summary": "Full JSON omitted because of its size; use a smaller max_results or page with next_cursor",
             "total_files_found": result.total_files_found,
             "files_in_response": result.matches.len(),
             "has_more": result.next_cursor.as_ref().is_some_and(|c| !c.is_complete)
@@ -60,7 +67,7 @@ impl ResponseFormatter {
         // For large results, only return the summary to avoid token limits
         // Include minimal JSON data for pagination cursors
         let minimal_json = serde_json::json!({
-            "summary": "Full JSON data omitted due to size - use smaller max_results or pagination",
+            "summary": "Full JSON omitted because of its size; use a smaller max_results or page with next_cursor",
             "has_more": true
         });
 
@@ -77,23 +84,23 @@ impl ResponseFormatter {
         let total_matches: usize = result.matches.iter().map(|f| f.matches.len()).sum();
 
         if result.total_files_found == 0 {
-            return "🔍 **No files found**\n\nNo files matched `path_pattern`. It is a file path, a directory, or a glob such as `src/**/*.rs`, resolved against the server's root directory.".to_string();
+            return "🔍 **No files found**\n\nNo files matched `path_pattern`. Pass a file path, a directory, or a glob such as `src/**/*.rs`; it resolves against the server's root directory.".to_string();
         }
         if result.matches.is_empty() {
             return format!(
-                "🔍 **No matches found**\n\nSearched {} file(s); the pattern matched nothing in them.{}",
-                result.total_files_found,
+                "🔍 **No matches found**\n\nSearched {} and found no match.{}",
+                counted(result.total_files_found, "file", "files"),
                 Self::more_files_note(result.next_cursor.as_ref()).unwrap_or_else(|| {
-                    " To see how the target code parses, run generate_ast on a sample of it."
+                    " Run generate_ast on a sample of the target code to see how it parses."
                         .to_string()
                 })
             );
         }
 
         let mut summary = format!(
-            "🔍 **Search Results**\n\n📁 **Files**: {} files\n🎯 **Matches**: {} total matches\n",
-            result.matches.len(),
-            total_matches
+            "🔍 **Search Results**\n\n📁 **Files**: {}\n🎯 **Matches**: {} in total\n",
+            counted(result.matches.len(), "file", "files"),
+            counted(total_matches, "match", "matches")
         );
 
         // Add file details
@@ -108,8 +115,8 @@ impl ResponseFormatter {
                 summary.push_str("   ❌ No matches in this file\n");
             } else {
                 summary.push_str(&format!(
-                    "   ✅ {} matches found:\n",
-                    file_match.matches.len()
+                    "   ✅ {} found:\n",
+                    counted(file_match.matches.len(), "match", "matches")
                 ));
 
                 // Show first few matches
@@ -125,8 +132,8 @@ impl ResponseFormatter {
 
                 if file_match.matches.len() > 3 {
                     summary.push_str(&format!(
-                        "   ... and {} more matches\n",
-                        file_match.matches.len() - 3
+                        "   ... and {} more\n",
+                        counted(file_match.matches.len() - 3, "match", "matches")
                     ));
                 }
             }
@@ -136,11 +143,11 @@ impl ResponseFormatter {
         if let Some(cursor) = &result.next_cursor {
             if !cursor.is_complete {
                 summary.push_str(&format!(
-                    "\n📄 **More results available** - use cursor for pagination:\n```json\n{{\n  \"cursor\": {{\n    \"last_file_path\": \"{}\",\n    \"is_complete\": false\n  }}\n}}\n```",
+                    "\n📄 **More results available.** Call again with:\n```json\n{{\n  \"cursor\": {{\n    \"last_file_path\": \"{}\",\n    \"is_complete\": false\n  }}\n}}\n```",
                     cursor.last_file_path
                 ));
             } else {
-                summary.push_str("\n✅ **Search complete** - all results have been returned");
+                summary.push_str("\n✅ **Search complete**: no more results");
             }
         }
 
@@ -150,7 +157,7 @@ impl ResponseFormatter {
     /// Format a search result with a readable summary
     pub fn format_search_result(result: &SearchResult) -> String {
         if result.matches.is_empty() {
-            return "🔍 **No matches found**\n\nThe pattern did not match anything in the provided code.".to_string();
+            return "🔍 **No matches found**\n\nThe pattern matched nothing in the code you passed in. Run generate_ast on that code to see how it parses.".to_string();
         }
 
         let mut summary = format!(
@@ -184,12 +191,12 @@ impl ResponseFormatter {
     /// Format a replace result with a readable summary
     pub fn format_replace_result(result: &ReplaceResult) -> String {
         if result.changes.is_empty() {
-            return "🔄 **No changes made**\n\nThe pattern did not match anything in the provided code.".to_string();
+            return "🔄 **No changes made**\n\nThe pattern matched nothing in the code you passed in. Run generate_ast on that code to see how it parses.".to_string();
         }
 
         let mut summary = format!(
-            "🔄 **Replace Results**\n\n✅ **Changes**: {} replacements made\n",
-            result.changes.len()
+            "🔄 **Replace Results**\n\n✅ **Changes**: {} made\n",
+            counted(result.changes.len(), "replacement", "replacements")
         );
 
         for (i, change) in result.changes.iter().enumerate() {
@@ -210,7 +217,7 @@ impl ResponseFormatter {
     fn more_files_note(cursor: Option<&CursorResult>) -> Option<String> {
         let cursor = cursor.filter(|c| !c.is_complete)?;
         Some(format!(
-            "\n\n📄 **More files remain** - this call stopped at the max_results limit. Call again with:\n```json\n{{\n  \"cursor\": {{\n    \"last_file_path\": \"{}\",\n    \"is_complete\": false\n  }}\n}}\n```",
+            "\n\n📄 **More files remain.** This call stopped at the max_results limit; call again with:\n```json\n{{\n  \"cursor\": {{\n    \"last_file_path\": \"{}\",\n    \"is_complete\": false\n  }}\n}}\n```",
             cursor.last_file_path
         ))
     }
@@ -220,9 +227,12 @@ impl ResponseFormatter {
     pub fn format_file_replace_result(result: &FileReplaceResult, links: bool) -> String {
         if result.total_changes == 0 {
             return format!(
-                "🔄 **No changes made**\n\nThe pattern did not match anything in the {} file(s) examined.{}",
-                result.total_files_found,
-                Self::more_files_note(result.next_cursor.as_ref()).unwrap_or_default()
+                "🔄 **No changes made**\n\nThe pattern matched nothing in the {} examined.{}",
+                counted(result.total_files_found, "file", "files"),
+                Self::more_files_note(result.next_cursor.as_ref()).unwrap_or_else(|| {
+                    " Run generate_ast on a sample of the target code to see how it parses."
+                        .to_string()
+                })
             );
         }
 
@@ -242,10 +252,10 @@ impl ResponseFormatter {
 
         let mut summary = match (&result.preview_id, result.dry_run) {
             (Some(id), true) if links => format!(
-                "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nPreview `{id}`: read the linked resources for each file's diff, then call again with `preview_id: \"{id}\"` to apply exactly this preview.\n"
+                "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nPreview `{id}`: read each linked resource for that file's diff. To apply exactly this preview, call again with `preview_id: \"{id}\"`. Files are numbered from 0, as in the resource URIs.\n"
             ),
             (Some(id), true) => format!(
-                "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nPreview `{id}`: if your client supports resources, read `ast-grep://preview/{id}/{{n}}` with resources/read for file n's diff (n counts from 0); otherwise rely on the inline samples. Then call again with `preview_id: \"{id}\"` to apply exactly this preview.\n"
+                "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nPreview `{id}`: if your client supports resources, read file n's diff at `ast-grep://preview/{id}/{{n}}` with resources/read (n counts from 0); otherwise use the inline samples. To apply exactly this preview, call again with `preview_id: \"{id}\"`.\n"
             ),
             (None, true) => format!(
                 "🔄 **File Replace Preview** (dry run, nothing written)\n\n{counts}\nCall again with `dry_run: false` to apply.\n"
@@ -275,30 +285,41 @@ impl ResponseFormatter {
         // Check if we're in summary mode (only summary_results populated)
         if !result.summary_results.is_empty() && result.file_results.is_empty() {
             if result.preview_id.is_none() {
-                summary.push_str("\n📊 **Summary mode** - detailed changes not shown");
+                summary.push_str("\n📊 **Summary mode**: counts only, no individual changes");
             }
 
-            // Show summary results
-            for (i, summary_result) in result.summary_results.iter().take(5).enumerate() {
+            // Files count from 0, like the resource URIs of a preview. A skipped file has
+            // no preview resource and takes no number.
+            let mut next_number = 0;
+            for summary_result in result.summary_results.iter().take(5) {
+                let skipped_file = result
+                    .skipped_files
+                    .iter()
+                    .any(|skipped| skipped.file_path == summary_result.file_path);
+                let label = if skipped_file {
+                    "Not previewed".to_string()
+                } else {
+                    next_number += 1;
+                    format!("File {}", next_number - 1)
+                };
                 if summary_result.total_changes == 0 {
                     continue;
                 }
-                let changes = summary_result.total_changes;
+                let changes = counted(summary_result.total_changes, "change", "changes");
                 let on_lines = match summary_result.lines_changed {
                     0 => String::new(),
-                    lines => format!(" on {lines} lines"),
+                    lines => format!(" on {}", counted(lines, "line", "lines")),
                 };
                 summary.push_str(&format!(
-                    "\n📄 **File {}**: `{}`\n   ✅ {changes} changes{on_lines}\n",
-                    i + 1,
+                    "\n📄 **{label}**: `{}`\n   ✅ {changes}{on_lines}\n",
                     summary_result.file_path,
                 ));
             }
 
             if result.summary_results.len() > 5 {
                 summary.push_str(&format!(
-                    "\n... and {} more files",
-                    result.summary_results.len() - 5
+                    "\n... and {} more",
+                    counted(result.summary_results.len() - 5, "file", "files")
                 ));
             }
 
@@ -311,14 +332,10 @@ impl ResponseFormatter {
                 continue;
             }
 
+            summary.push_str(&format!("\n📄 **File {i}**: `{}`\n", file_result.file_path));
             summary.push_str(&format!(
-                "\n📄 **File {}**: `{}`\n",
-                i + 1,
-                file_result.file_path
-            ));
-            summary.push_str(&format!(
-                "   ✅ {} changes made:\n",
-                file_result.total_changes
+                "   ✅ {} made:\n",
+                counted(file_result.total_changes, "change", "changes")
             ));
 
             // Show first few changes
@@ -334,16 +351,16 @@ impl ResponseFormatter {
 
             if file_result.changes.len() > 2 {
                 summary.push_str(&format!(
-                    "   ... and {} more changes\n",
-                    file_result.changes.len() - 2
+                    "   ... and {} more\n",
+                    counted(file_result.changes.len() - 2, "change", "changes")
                 ));
             }
         }
 
         if result.file_results.len() > 5 {
             summary.push_str(&format!(
-                "\n... and {} more files modified",
-                result.file_results.len() - 5
+                "\n... and {} modified",
+                counted(result.file_results.len() - 5, "more file", "more files")
             ));
         }
 
@@ -353,8 +370,8 @@ impl ResponseFormatter {
     /// Format a list languages result with a readable summary
     pub fn format_list_languages_result(result: &ListLanguagesResult) -> String {
         format!(
-            "🔤 **Supported Languages**\n\n📝 **Total**: {} languages supported\n\n**Languages**:\n{}",
-            result.languages.len(),
+            "🔤 **Supported Languages**\n\n📝 **Total**: {} supported\n\n**Languages**:\n{}",
+            counted(result.languages.len(), "language", "languages"),
             result
                 .languages
                 .iter()
@@ -368,9 +385,9 @@ impl ResponseFormatter {
     /// Format a generate AST result with a readable summary
     pub fn format_generate_ast_result(result: &GenerateAstResult) -> String {
         let mut summary = format!(
-            "🌳 **AST Generation Results**\n\n📝 **Language**: {}\n📏 **Code length**: {} characters\n🏷️ **Node types**: {} available\n",
+            "🌳 **AST Generation Results**\n\n📝 **Language**: {}\n📏 **Code length**: {}\n🏷️ **Node types**: {} available\n",
             result.language,
-            result.code_length,
+            counted(result.code_length, "character", "characters"),
             result.node_kinds.len()
         );
 
@@ -381,8 +398,12 @@ impl ResponseFormatter {
 
         if result.node_kinds.len() > 10 {
             summary.push_str(&format!(
-                "... and {} more node types\n",
-                result.node_kinds.len() - 10
+                "... and {}\n",
+                counted(
+                    result.node_kinds.len() - 10,
+                    "more node type",
+                    "more node types"
+                )
             ));
         }
 
@@ -395,7 +416,7 @@ impl ResponseFormatter {
     pub fn format_rule_validate_result(result: &crate::rules::RuleValidateResult) -> String {
         if result.valid {
             let mut summary =
-                "✅ **Rule Validation Successful**\n\n🎯 Rule syntax is valid and ready to use."
+                "✅ **Rule Validation Successful**\n\n🎯 The rule is valid and ready to use."
                     .to_string();
 
             if let Some(test_results) = &result.test_results {
@@ -415,15 +436,14 @@ impl ResponseFormatter {
             summary
         } else {
             let mut summary =
-                "❌ **Rule Validation Failed**\n\n🚨 The rule configuration has errors:\n\n"
-                    .to_string();
+                "❌ **Rule Validation Failed**\n\n🚨 The rule has errors:\n\n".to_string();
 
             for (i, error) in result.errors.iter().enumerate() {
                 summary.push_str(&format!("{}. {}\n", i + 1, error));
             }
 
             summary.push_str(
-                "\n💡 **Tip**: Check the rule syntax and ensure all required fields are present.",
+                "\n💡 **Tip**: Check the rule syntax and add every required field (id, language, rule).",
             );
             summary
         }

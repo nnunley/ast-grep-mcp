@@ -53,7 +53,7 @@ fn test_search_result_no_matches() {
     let summary = ResponseFormatter::format_search_result(&result);
 
     assert!(summary.contains("🔍 **No matches found**"));
-    assert!(summary.contains("The pattern did not match anything"));
+    assert!(summary.contains("The pattern matched nothing"));
 }
 
 #[test]
@@ -81,10 +81,13 @@ fn test_file_search_result_formatting() {
     let summary = ResponseFormatter::format_file_search_result(&result);
 
     assert!(summary.contains("🔍 **Search Results**"));
-    assert!(summary.contains("📁 **Files**: 1 files"));
-    assert!(summary.contains("🎯 **Matches**: 1 total matches"));
+    assert!(summary.contains("📁 **Files**: 1 file\n"), "{summary}");
+    assert!(
+        summary.contains("🎯 **Matches**: 1 match in total"),
+        "{summary}"
+    );
     assert!(summary.contains("📄 **File 1**: `/src/app.js`"));
-    assert!(summary.contains("✅ 1 matches found"));
+    assert!(summary.contains("✅ 1 match found"), "{summary}");
     assert!(summary.contains("**Line 10-10**: `console.log('test')`"));
 }
 
@@ -296,11 +299,51 @@ fn test_file_replace_summary_without_preview_keeps_summary_mode_and_lines() {
 #[test]
 fn test_file_replace_summary_without_links_points_at_resource_uris() {
     let summary = ResponseFormatter::format_file_replace_result(&preview_result(true), false);
-    assert!(!summary.contains("linked resources"), "{summary}");
+    assert!(!summary.contains("linked resource"), "{summary}");
     assert!(
         summary.contains("ast-grep://preview/abc123/{n}"),
         "{summary}"
     );
     assert!(summary.contains("inline samples"), "{summary}");
     assert!(summary.contains("preview_id: \"abc123\""), "{summary}");
+}
+
+#[test]
+fn test_file_replace_summary_uses_singular_and_plural_counts() {
+    let mut result = preview_result(true);
+    result.summary_results = vec![
+        FileSummaryResult {
+            total_changes: 1,
+            ..summary_row(0)
+        },
+        FileSummaryResult {
+            total_changes: 3,
+            lines_changed: 1,
+            ..summary_row(0)
+        },
+    ];
+    let summary = ResponseFormatter::format_file_replace_result(&result, true);
+    assert!(summary.contains("✅ 1 change\n"), "{summary}");
+    assert!(summary.contains("✅ 3 changes on 1 line\n"), "{summary}");
+    assert!(!summary.contains("1 changes"), "{summary}");
+}
+
+#[test]
+fn test_file_replace_summary_numbers_files_like_resource_uris() {
+    let mut result = preview_result(true);
+    result.skipped_files = vec![SkippedFile {
+        file_path: "big.js".to_string(),
+        stored_bytes: 20_000_000,
+    }];
+    let row = |path: &str| FileSummaryResult {
+        file_path: path.to_string(),
+        ..summary_row(0)
+    };
+    result.summary_results = vec![row("a.js"), row("big.js"), row("c.js")];
+    let summary = ResponseFormatter::format_file_replace_result(&result, true);
+    // ast-grep://preview/abc123/0 is a.js and /1 is c.js; the skipped file has no resource.
+    assert!(summary.contains("**File 0**: `a.js`"), "{summary}");
+    assert!(summary.contains("**Not previewed**: `big.js`"), "{summary}");
+    assert!(summary.contains("**File 1**: `c.js`"), "{summary}");
+    assert!(!summary.contains("**File 2**"), "{summary}");
 }

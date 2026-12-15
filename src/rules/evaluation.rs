@@ -42,7 +42,7 @@ impl RuleEvaluator {
             Rule::Matches(_matches) => {
                 // TODO: Implement matches rule - needs access to rule storage
                 Err(ServiceError::ParserError(
-                    "Matches rule evaluation not yet implemented".into(),
+                    "The `matches` rule is not implemented yet".into(),
                 ))
             }
             Rule::All(rules) => self.evaluate_all_rule_enum(rules, code, lang),
@@ -111,7 +111,7 @@ impl RuleEvaluator {
             self.evaluate_precedes_rule(precedes_rule, code, lang)
         } else {
             Err(ServiceError::ParserError(
-                "Rule must have at least one condition".into(),
+                "A rule needs at least one condition".into(),
             ))
         }
     }

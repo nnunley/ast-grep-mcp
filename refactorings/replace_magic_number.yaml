@@ -4,7 +4,7 @@
 id: replace_magic_number
 name: Replace Magic Number with Constant
 category: organizing_data
-description: Replace hard-coded numbers with named constants for better readability and maintainability
+description: Replace hard-coded numbers with named constants to improve readability and maintainability
 supported_languages: 
   - javascript
   - typescript

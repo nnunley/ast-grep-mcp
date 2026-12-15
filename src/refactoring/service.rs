@@ -113,9 +113,9 @@ impl RefactoringService {
             catalog
                 .get(&request.refactoring_id)
                 .ok_or_else(|| {
+                    let id = &request.refactoring_id;
                     ServiceError::Internal(format!(
-                        "Unknown refactoring ID: {}",
-                        request.refactoring_id
+                        "Unknown refactoring id `{id}`. list_refactorings shows the valid ids."
                     ))
                 })?
                 .clone()
@@ -175,7 +175,9 @@ impl RefactoringService {
             .map_err(|_| ServiceError::Internal("Failed to acquire catalog lock".to_string()))?;
 
         let definition = catalog.get(refactoring_id).ok_or_else(|| {
-            ServiceError::Internal(format!("Unknown refactoring ID: {}", refactoring_id))
+            ServiceError::Internal(format!(
+                "Unknown refactoring id `{refactoring_id}`. list_refactorings shows the valid ids."
+            ))
         })?;
 
         // Extract examples if available

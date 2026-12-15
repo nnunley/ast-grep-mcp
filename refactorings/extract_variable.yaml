@@ -4,7 +4,7 @@
 id: extract_variable
 name: Extract Variable
 category: composing_methods
-description: Replace complex expressions with descriptive variables for better readability
+description: Replace complex expressions with descriptively named variables to improve readability
 supported_languages: 
   - javascript
   - typescript

@@ -475,10 +475,10 @@ async fn test_dry_run_links_only_when_supported() {
         .unwrap();
 
     assert_eq!(link_count(&with), 1);
-    assert!(first_text(&with).contains("read the linked resources"));
+    assert!(first_text(&with).contains("read each linked resource"));
     assert_eq!(link_count(&without), 0);
     let text = first_text(&without);
-    assert!(!text.contains("linked resources"), "{text}");
+    assert!(!text.contains("linked resource"), "{text}");
     assert!(text.contains("ast-grep://preview/"), "{text}");
     assert!(text.contains("resources/read"), "{text}");
     // The preview is still stored and reported in the JSON block.
@@ -683,7 +683,7 @@ async fn test_read_index_resource_lists_files() {
     let file_uri = ast_grep_mcp::preview::file_uri(&id, 0);
     assert!(text.contains("a.js") && text.contains(&file_uri), "{text}");
     assert!(text.starts_with("0. "), "{text}");
-    assert!(text.contains("(1 changes)"), "{text}");
+    assert!(text.contains("(1 change)"), "{text}");
     assert_eq!(mime.as_deref(), Some("text/plain"));
 }
 

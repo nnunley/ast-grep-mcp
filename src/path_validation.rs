@@ -26,7 +26,7 @@ pub fn validate_path_within_roots(
             }
         }
         return Err(ServiceError::Internal(
-            "Path is outside allowed directories".to_string(),
+            "The path is outside the allowed directories".to_string(),
         ));
     }
 
@@ -47,7 +47,7 @@ pub fn validate_path_within_roots(
     }
 
     Err(ServiceError::Internal(
-        "Path is outside allowed directories".to_string(),
+        "The path is outside the allowed directories".to_string(),
     ))
 }
 
@@ -56,7 +56,7 @@ pub fn validate_path_pattern(pattern: &str) -> Result<String, ServiceError> {
     // Check for directory traversal attempts
     if pattern.contains("../") || pattern.contains("..\\") || pattern == ".." {
         return Err(ServiceError::Internal(
-            "Path traversal patterns are not allowed".to_string(),
+            "Path patterns must not use `..` to climb out of the project root".to_string(),
         ));
     }
 

@@ -27,9 +27,8 @@ impl ValidationEngine {
         param: ValidatePatternParam,
     ) -> Result<ValidationResult, ServiceError> {
         // Parse language
-        let lang = SupportLang::from_str(&param.language).map_err(|_| {
-            ServiceError::Internal(format!("Unsupported language: {}", param.language))
-        })?;
+        let lang = SupportLang::from_str(&param.language)
+            .map_err(|_| ServiceError::unsupported_language(&param.language))?;
 
         let pattern = Pattern::try_new(&param.pattern, lang)
             .map_err(|e| ServiceError::invalid_pattern(&param.pattern, lang, e))?;
@@ -164,15 +163,15 @@ impl ValidationEngine {
         let mut issues = Vec::new();
 
         if pattern.len() > 100 {
-            issues.push("Pattern is quite complex - consider breaking it down".to_string());
+            issues.push("The pattern is complex; consider splitting it".to_string());
         }
 
         if pattern.matches('$').count() > 5 {
-            issues.push("Many metavariables - ensure they're all necessary".to_string());
+            issues.push("Many metavariables; keep only those you need".to_string());
         }
 
         if !pattern.contains('$') {
-            issues.push("No metavariables - this is exact matching only".to_string());
+            issues.push("No metavariables, so the pattern matches exact text only".to_string());
         }
 
         issues
@@ -184,24 +183,25 @@ impl ValidationEngine {
         if is_valid {
             insights.push(LearningInsight {
                 category: "success".to_string(),
-                insight: "Pattern syntax is valid!".to_string(),
-                actionable_tip:
-                    "Try testing this pattern on different code samples to see how it behaves"
-                        .to_string(),
+                insight: "The pattern syntax is valid.".to_string(),
+                actionable_tip: "Test the pattern on different code samples to see how it behaves"
+                    .to_string(),
             });
         } else {
             insights.push(LearningInsight {
                 category: "validation".to_string(),
-                insight: "Pattern didn't match the test code".to_string(),
-                actionable_tip: "Check if the pattern syntax matches the structure of your test code, or try with different test code".to_string(),
+                insight: "The pattern did not match the test code".to_string(),
+                actionable_tip: "Check that the pattern follows the structure of your test code, or try different test code".to_string(),
             });
         }
 
         if pattern.contains("$$$") {
             insights.push(LearningInsight {
                 category: "metavariables".to_string(),
-                insight: "Using $$$ captures multiple nodes in a list".to_string(),
-                actionable_tip: "This is useful for capturing function parameters, array elements, or statement blocks".to_string(),
+                insight: "$$$ captures several nodes as a list".to_string(),
+                actionable_tip:
+                    "Use it to capture function parameters, array elements or statement blocks"
+                        .to_string(),
             });
         }
 
@@ -209,8 +209,10 @@ impl ValidationEngine {
         if pattern.contains('$') {
             insights.push(LearningInsight {
                 category: "metavariables".to_string(),
-                insight: "Pattern uses metavariables for capturing code elements".to_string(),
-                actionable_tip: "Metavariables like $VAR allow you to capture and reuse parts of the matched code".to_string(),
+                insight: "The pattern uses metavariables to capture code elements".to_string(),
+                actionable_tip:
+                    "Metavariables like $VAR capture parts of the matched code for reuse"
+                        .to_string(),
             });
         }
 
@@ -220,14 +222,14 @@ impl ValidationEngine {
     fn suggest_experiments(&self, pattern: &str) -> Vec<String> {
         let mut experiments = Vec::new();
 
-        experiments.push("Try this pattern on some sample code".to_string());
+        experiments.push("Run this pattern on sample code".to_string());
 
         if pattern.contains('$') {
-            experiments.push("Try changing metavariable names to see how they capture".to_string());
+            experiments.push("Rename metavariables to see how they capture".to_string());
         }
 
         if !pattern.contains("$$$") {
-            experiments.push("Try adding $$$ to capture multiple items".to_string());
+            experiments.push("Add $$$ to capture several items".to_string());
         }
 
         experiments

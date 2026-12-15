@@ -4,7 +4,7 @@
 id: replace_loop_with_pipeline
 name: Replace Loop with Pipeline
 category: composing_methods
-description: Replace imperative loops with functional pipeline operations for better readability and functional style
+description: Replace imperative loops with functional pipeline operations to improve readability and adopt a functional style
 supported_languages: 
   - javascript
   - typescript

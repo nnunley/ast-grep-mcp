@@ -1,26 +1,25 @@
-# AST-Grep MCP Rule Examples
+# Rule Examples
 
-This directory contains example rule configurations and test files to demonstrate the rule-based functionality of the ast-grep MCP server.
+This directory holds example ast-grep rules and sample code for trying the rule tools of ast-grep-mcp. The tool calls below use `path_pattern` values relative to the project root, so start the server from the repository root (the default root directory).
 
 ## Files
 
-### Demo Files
-- `rule_demo.js` - Example JavaScript file with patterns to match and transform
-- `modernize_js.yaml` - Rule to convert `var` declarations to `const`
-- `replace_console_log.yaml` - Rule to replace `console.log` with `console.debug`
-- `composite_rule.yaml` - Example composite rule using `any` operator
+- `rule_demo.js`: JavaScript with `var` declarations and `console` calls for the rules to match.
+- `modernize_js.yaml`: converts `var` to `const`.
+- `replace_console_log.yaml`: converts `console.log` to `console.debug`.
+- `composite_rule.yaml`: matches any of several `console` methods with `any`.
+- `rules/`: more rules, including `var-to-let.yaml`, `console-to-logger.yaml`, `no-any-type.yaml`, and `rust-unwrap-safety.yaml`. Each is a complete rule file; read one before relying on it, because some are illustrative.
+- `rule_management_example.md`: creating, listing, and reusing stored rules.
+- `test-files/`: sample JavaScript, TypeScript, Python, and Rust sources.
 
-## Testing the Rules
+The `.rs` files in this directory are small Rust programs that exercise the library.
 
-### 1. Validate a Rule Configuration
+## Trying a rule
 
-```bash
-# Test rule syntax and validate against sample code
-# (This would be done through the MCP client)
-```
+### 1. Validate
 
-**Tool:** `validate_rule`
-**Parameters:**
+`validate_rule` checks that a rule parses and, given `test_code`, reports what it matches.
+
 ```json
 {
   "rule_config": "id: test\nlanguage: javascript\nrule:\n  pattern: \"console.log($ARG)\"",
@@ -28,10 +27,10 @@ This directory contains example rule configurations and test files to demonstrat
 }
 ```
 
-### 2. Search Using Rules
+### 2. Search
 
-**Tool:** `rule_search`
-**Parameters:**
+`rule_search` finds matches in files.
+
 ```json
 {
   "rule_config": "id: find-console-log\nlanguage: javascript\nmessage: \"Found console.log usage\"\nseverity: warning\nrule:\n  pattern: \"console.log($ARG)\"",
@@ -39,46 +38,54 @@ This directory contains example rule configurations and test files to demonstrat
 }
 ```
 
-### 3. Replace Using Rules
+### 3. Preview and apply a rewrite
 
-**Tool:** `rule_replace`
-**Parameters:**
+`rule_replace` needs a rule with a `fix` field. It previews by default: it writes nothing and returns a `preview_id`.
+
 ```json
 {
-  "rule_config": "id: modernize-var\nlanguage: javascript\nmessage: \"Modernize var to const\"\nrule:\n  pattern: \"var $NAME = $VALUE\"\nfix: \"const $NAME = $VALUE\"",
-  "path_pattern": "examples/**/*.js",
-  "dry_run": true
+  "rule_config": "id: modernize-var\nlanguage: javascript\nmessage: \"Modernize var to const\"\nrule:\n  pattern: \"var $NAME = $VALUE;\"\nfix: \"const $NAME = $VALUE;\"",
+  "path_pattern": "examples/**/*.js"
 }
 ```
 
-## Rule Configuration Format
+Review the diff for each file by reading its resource link, `ast-grep://preview/{id}/{n}` (clients on protocol 2025-06-18 or later receive these links). Then apply exactly that preview:
 
-### Basic Pattern Rule (YAML)
+```json
+{ "preview_id": "0f8e2c4a9b7d4e61a3c5d7e9f1b2a3c4" }
+```
+
+If any file changed since the preview, nothing is written. A preview expires after 30 minutes.
+
+## Rule format
+
+### YAML
+
 ```yaml
 id: unique-rule-identifier
 language: javascript
-message: "Human-readable description of what was found"
-severity: warning  # info, warning, error
+message: "What the rule found"
+severity: warning  # info, warning, or error
 rule:
   pattern: "console.log($ARG)"
-fix: "console.debug($ARG)"  # Optional: for replacements
+fix: "console.debug($ARG)"  # optional; required by rule_replace
 ```
 
-### Basic Pattern Rule (JSON)
+### JSON
+
 ```json
 {
   "id": "unique-rule-identifier",
   "language": "javascript",
-  "message": "Human-readable description of what was found",
+  "message": "What the rule found",
   "severity": "warning",
-  "rule": {
-    "pattern": "console.log($ARG)"
-  },
+  "rule": { "pattern": "console.log($ARG)" },
   "fix": "console.debug($ARG)"
 }
 ```
 
-### Composite Rule Example
+### Composite rule
+
 ```yaml
 id: find-any-console
 language: javascript
@@ -90,34 +97,33 @@ rule:
     - pattern: "console.warn($ARG)"
 ```
 
-## Supported Features
+### Relational rule
 
-### ✅ Implemented
-- Basic pattern matching with meta-variables (`$VAR`)
-- YAML and JSON rule configuration parsing
-- Rule validation with optional test code
-- File-based search and replacement
-- Simple composite rules (`all`, `any`, `not`) - limited support
-- Dry-run and summary modes for replacements
-- Pattern caching for performance
+Put `inside`, `has`, `follows`, and `precedes` in an `all` list beside the rule they qualify:
 
-### 🚧 Limited Support
-- Composite rules (uses first pattern only)
-- Complex pattern strictness levels
+```yaml
+id: log-in-function
+language: javascript
+rule:
+  all:
+    - pattern: "console.log($ARG)"
+    - inside:
+        kind: function_declaration
+```
 
-### ⏳ Planned
-- Full composite rule evaluation
-- Relational rules (`inside`, `has`, `follows`, `precedes`)
-- Rule template management
-- Batch rule execution
+## Supported rule features
 
-## Pattern Syntax
+- Rule fields: `pattern`, `kind`, `regex`, `not`, `any`, `all`, `inside`, `has`, `follows`, `precedes`.
+- Rule files in YAML or JSON.
+- Variables: `$NAME` matches one node. A `fix` may use `$NAME` but not `$$$NAME`; use `file_replace` for those.
+- A `fix` replaces the whole matched node. A statement pattern ending in `;` needs a `fix` ending in `;`.
+- Not supported: the `constraints` field.
 
-The pattern syntax follows ast-grep conventions:
+## Pattern syntax
 
-- `$VAR` - Captures a single AST node
-- `$$$STATEMENTS` - Captures multiple statements
-- `$FUNC($ARGS)` - Captures function calls with arguments
-- Exact text matching for keywords and operators
+- `$NAME` matches one node.
+- `$$$NAME` matches zero or more nodes, such as statements or arguments.
+- `$_` matches any one node without capturing it.
+- Other text matches itself.
 
-For more details, see the [ast-grep pattern guide](https://ast-grep.github.io/guide/pattern-syntax.html).
+For more, see the [ast-grep pattern guide](https://ast-grep.github.io/guide/pattern-syntax.html).
