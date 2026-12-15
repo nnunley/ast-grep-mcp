@@ -83,6 +83,40 @@ async fn test_delete_rule_rejects_id_that_escapes_rules_folder() {
 }
 
 #[tokio::test]
+async fn test_create_rule_rejects_every_non_file_name_id() {
+    let (_root, _rules, storage) = nested_storage();
+    for id in [".", "..", "a/b", "a\\b", "''"] {
+        let yaml = format!("id: {id}\nlanguage: javascript\nrule:\n  pattern: foo($A)\n");
+        let result = storage
+            .create_rule(CreateRuleParam {
+                rule_config: yaml,
+                overwrite: false,
+            })
+            .await;
+        assert!(result.is_err(), "accepted id {id}");
+    }
+}
+
+#[tokio::test]
+async fn test_create_rule_with_bad_id_creates_no_rules_folder() {
+    let root = TempDir::new().unwrap();
+    let rules = root.path().join("rules");
+    let storage = RuleStorage::new(rules.clone());
+    let yaml = "id: ../escape\nlanguage: javascript\nrule:\n  pattern: foo($A)\n";
+    let result = storage
+        .create_rule(CreateRuleParam {
+            rule_config: yaml.to_string(),
+            overwrite: false,
+        })
+        .await;
+    assert!(result.is_err());
+    assert!(
+        !rules.exists(),
+        "created the rules folder for a rejected id"
+    );
+}
+
+#[tokio::test]
 async fn test_create_rule_accepts_ordinary_id_with_dots() {
     let (_root, rules, storage) = nested_storage();
     let yaml = "id: no-console.v2\nlanguage: javascript\nrule:\n  pattern: foo($A)\n";

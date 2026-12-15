@@ -40,10 +40,11 @@ impl RuleStorage {
             .first()
             .ok_or_else(|| ServiceError::Internal("No rule directories configured".to_string()))?;
 
+        // Check the id before creating anything on disk
+        let file_path = rule_file_path(primary_dir, &rule.id)?;
+
         // Ensure rules directory exists
         fs::create_dir_all(primary_dir)?;
-
-        let file_path = rule_file_path(primary_dir, &rule.id)?;
 
         // Check if file already exists
         let is_update = file_path.exists();
@@ -230,8 +231,6 @@ impl RuleStorage {
     }
 }
 
-/// A serde-renamed enum's string form, e.g. `warning` for a severity, `javascript` for a
-/// language; what the YAML spells and what the list filters compare against.
 /// The file a rule id is stored in: `<directory>/<id>.yaml`.
 ///
 /// The id must be a single file name. Path separators, `.`, `..` and absolute
@@ -250,6 +249,8 @@ fn rule_file_path(directory: &Path, id: &str) -> Result<PathBuf, ServiceError> {
     Ok(directory.join(format!("{id}.yaml")))
 }
 
+/// A serde-renamed enum's string form, e.g. `warning` for a severity, `javascript` for a
+/// language; what the YAML spells and what the list filters compare against.
 fn enum_name<T: serde::Serialize>(value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(name)) => name,
