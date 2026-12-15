@@ -96,11 +96,8 @@ rule:
     let rule = service.get_rule(get_param).await.unwrap();
 
     // Verify it's the rule from the first directory
-    assert_eq!(
-        rule.rule_config.message,
-        Some("Rule from directory 1".to_string())
-    );
-    assert_eq!(rule.rule_config.severity, Some("error".to_string()));
+    assert_eq!(rule.rule_config["message"], "Rule from directory 1");
+    assert_eq!(rule.rule_config["severity"], "error");
     assert!(rule.file_path.contains("rules1"));
 }
 
@@ -144,9 +141,10 @@ message: Nested loops can cause performance issues
 severity: warning
 language: javascript
 rule:
+  # ast-grep rejects `for ($$$)` as a pattern, so each loop gets a real header
   pattern: |
-    for ($$$) {
-      for ($$$) {
+    for ($A of $B) {
+      for ($C of $D) {
         $$$
       }
     }
@@ -196,7 +194,7 @@ rule:
             rule_id: rule_id.to_string(),
         };
         let rule = service.get_rule(get_param).await.unwrap();
-        assert_eq!(rule.rule_config.id, rule_id);
+        assert_eq!(rule.rule_config["id"], rule_id);
     }
 }
 
@@ -262,11 +260,8 @@ fix: |
     let rule = service.get_rule(get_param).await.unwrap();
 
     // Verify it's the override version
-    assert_eq!(
-        rule.rule_config.message,
-        Some("Override console check".to_string())
-    );
-    assert_eq!(rule.rule_config.severity, Some("error".to_string()));
-    assert!(rule.rule_config.fix.is_some());
+    assert_eq!(rule.rule_config["message"], "Override console check");
+    assert_eq!(rule.rule_config["severity"], "error");
+    assert!(!rule.rule_config["fix"].is_null());
     assert!(rule.file_path.contains("override"));
 }

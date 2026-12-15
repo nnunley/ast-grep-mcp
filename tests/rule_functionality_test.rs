@@ -263,7 +263,7 @@ fix: "console.debug($ARG)"
     };
 
     let get_result = service.get_rule(get_param).await.unwrap();
-    assert_eq!(get_result.rule_config.id, "test-rule-management");
+    assert_eq!(get_result.rule_config["id"], "test-rule-management");
     // Check the rule config structure
 
     // Test deleting a rule
@@ -351,7 +351,7 @@ fix: "console.debug($ARG)"
         })
         .await
         .unwrap();
-    assert_eq!(get_result.rule_config.id, "test-overwrite");
+    assert_eq!(get_result.rule_config["id"], "test-overwrite");
     // Check the rule config structure for fix field
 }
 
@@ -472,13 +472,15 @@ async fn test_composite_rule_not() {
     )
     .unwrap();
 
-    // Test "not" composite rule - should find nodes that DON'T match the pattern
+    // Test "not" composite rule - should find nodes that DON'T match the pattern.
+    // ast-grep rejects a rule that names no node kind, so `not` is paired with `kind`.
     let yaml_rule = r#"
 id: test-composite-not
 language: javascript
 message: "Found non-console code"
 severity: info
 rule:
+  kind: statement_block
   not:
     pattern: "console.$METHOD($ARG)"
 "#;
@@ -517,13 +519,15 @@ async fn test_rule_with_regex() {
     )
     .unwrap();
 
-    // Test regex rule
+    // Test regex rule. ast-grep rejects a rule that names no node kind, so `regex` is
+    // paired with `kind`.
     let yaml_rule = r#"
 id: test-regex-rule
 language: javascript
 message: "Found error-related code"
 severity: warning
 rule:
+  kind: identifier
   regex: "ERROR"
 "#;
 
@@ -545,4 +549,197 @@ rule:
             .iter()
             .any(|m| m.text.contains("ERROR"))
     );
+}
+
+fn service_in(dir: &TempDir) -> AstGrepService {
+    AstGrepService::with_config(ServiceConfig {
+        root_directories: vec![dir.path().to_path_buf()],
+        ..Default::default()
+    })
+}
+
+fn write(dir: &TempDir, name: &str, content: &str) {
+    let path = dir.path().join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+}
+
+fn search_param(rule: &str) -> RuleSearchParam {
+    RuleSearchParam {
+        rule_config: rule.to_string(),
+        path_pattern: None,
+        max_results: 10000,
+        max_file_size: 50 * 1024 * 1024,
+        cursor: None,
+    }
+}
+
+fn replace_param(rule: &str, dry_run: bool) -> RuleReplaceParam {
+    RuleReplaceParam {
+        rule_config: rule.to_string(),
+        path_pattern: None,
+        max_results: 10000,
+        max_file_size: 50 * 1024 * 1024,
+        dry_run,
+        summary_only: false,
+        cursor: None,
+        preview_id: None,
+    }
+}
+
+/// File names (relative to `dir`) holding matches, sorted.
+fn matched_files(dir: &TempDir, result: &ast_grep_mcp::FileSearchResult) -> Vec<String> {
+    let root = dir.path().canonicalize().unwrap();
+    let mut names: Vec<String> = result
+        .matches
+        .iter()
+        .map(|m| {
+            let path = std::path::Path::new(&m.file_path).canonicalize().unwrap();
+            path.strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn test_rule_search_honours_constraints() {
+    let dir = TempDir::new().unwrap();
+    write(&dir, "a.js", "console.log('a');\nconsole.log(b);\n");
+    let rule = "id: t\nlanguage: javascript\nrule:\n  pattern: console.log($A)\nconstraints:\n  A:\n    kind: string\n";
+
+    let result = service_in(&dir)
+        .rule_search(search_param(rule))
+        .await
+        .unwrap();
+
+    assert_eq!(result.matches.len(), 1);
+    assert_eq!(result.matches[0].matches.len(), 1);
+    assert_eq!(result.matches[0].matches[0].text, "console.log('a')");
+}
+
+#[tokio::test]
+async fn test_rule_search_relational_beside_pattern() {
+    let dir = TempDir::new().unwrap();
+    write(
+        &dir,
+        "a.js",
+        "function f() { return 1; }\nconst g = () => { return 2; };\n",
+    );
+    let rule = "id: t\nlanguage: javascript\nrule:\n  pattern: return $X\n  inside:\n    kind: arrow_function\n    stopBy: end\n";
+
+    let result = service_in(&dir)
+        .rule_search(search_param(rule))
+        .await
+        .unwrap();
+
+    assert_eq!(result.matches.len(), 1);
+    let texts: Vec<&str> = result.matches[0]
+        .matches
+        .iter()
+        .map(|m| m.text.as_str())
+        .collect();
+    assert_eq!(texts, ["return 2;"]);
+}
+
+#[tokio::test]
+async fn test_rule_search_skips_other_languages() {
+    let dir = TempDir::new().unwrap();
+    write(&dir, "a.js", "console.log(1)\n");
+    write(&dir, "b.py", "console.log(1)\n");
+    let rule = "id: t\nlanguage: javascript\nrule:\n  pattern: console.log($A)\n";
+
+    let result = service_in(&dir)
+        .rule_search(search_param(rule))
+        .await
+        .unwrap();
+
+    assert_eq!(matched_files(&dir, &result), ["a.js"]);
+}
+
+#[tokio::test]
+async fn test_rule_search_honours_files_and_ignores() {
+    let dir = TempDir::new().unwrap();
+    for name in ["src/a.js", "src/gen/b.js", "lib/c.js"] {
+        write(&dir, name, "console.log(1);\n");
+    }
+    let rule = "id: t\nlanguage: javascript\nfiles: ['src/**']\nignores: ['src/gen/**']\nrule:\n  pattern: console.log($A)\n";
+
+    let result = service_in(&dir)
+        .rule_search(search_param(rule))
+        .await
+        .unwrap();
+
+    assert_eq!(matched_files(&dir, &result), ["src/a.js"]);
+}
+
+#[tokio::test]
+async fn test_rule_replace_expand_end_preview_matches_write() {
+    let dry = TempDir::new().unwrap();
+    let wet = TempDir::new().unwrap();
+    let source = "const xs = [foo(1), bar(2), foo(3)];\n";
+    write(&dry, "a.js", source);
+    write(&wet, "a.js", source);
+    let rule = "id: t\nlanguage: javascript\nrule:\n  pattern: foo($A)\nfix:\n  template: ''\n  expandEnd:\n    regex: ','\n";
+
+    let dry_service = service_in(&dry);
+    let preview = dry_service
+        .rule_replace(replace_param(rule, true))
+        .await
+        .unwrap();
+    let id = preview.preview_id.expect("preview id");
+    let stored = dry_service.previews().get(&id).unwrap().files[0]
+        .new_content
+        .clone();
+
+    service_in(&wet)
+        .rule_replace(replace_param(rule, false))
+        .await
+        .unwrap();
+    let written = fs::read_to_string(wet.path().join("a.js")).unwrap();
+
+    assert_eq!(stored, written);
+    assert_ne!(written, source);
+    // The fix widened the first edit over the comma that followed it.
+    assert_eq!(written, "const xs = [ bar(2), ];\n");
+}
+
+#[tokio::test]
+async fn test_rule_replace_without_fix_errors() {
+    let dir = TempDir::new().unwrap();
+    write(&dir, "a.js", "console.log(1);\n");
+    let rule = "id: t\nlanguage: javascript\nrule:\n  pattern: console.log($A)\n";
+
+    let err = service_in(&dir)
+        .rule_replace(replace_param(rule, true))
+        .await
+        .expect_err("a rule without a fix is refused");
+
+    assert!(
+        err.to_string()
+            .contains("rule_replace needs a rule with a fix"),
+        "{err}"
+    );
+}
+
+#[tokio::test]
+async fn test_validate_rule_runs_whole_rule() {
+    let service = AstGrepService::new();
+    let rule = "id: t\nlanguage: javascript\nrule:\n  pattern: console.log($A)\nconstraints:\n  A:\n    kind: string\n";
+
+    let result = service
+        .validate_rule(RuleValidateParam {
+            rule_config: rule.to_string(),
+            test_code: Some("console.log('a');\nconsole.log(b);\n".to_string()),
+        })
+        .await
+        .unwrap();
+
+    assert!(result.valid, "{:?}", result.errors);
+    let tests = result.test_results.expect("test results");
+    assert_eq!(tests.matches_found, 1);
+    assert_eq!(tests.sample_matches, ["console.log('a')"]);
 }

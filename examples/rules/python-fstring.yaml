@@ -1,9 +1,8 @@
 id: python-fstring
-message: "Use f-strings instead of .format() for string formatting"
+message: "Consider an f-string instead of .format()"
 severity: info
 language: python
 rule:
   any:
-    - pattern: '"$STRING".format($$ARGS)'
-    - pattern: "'$STRING'.format($$ARGS)"
-fix: 'f"$STRING"'
+    - pattern: '"$STRING".format($$$ARGS)'
+    - pattern: "'$STRING'.format($$$ARGS)"

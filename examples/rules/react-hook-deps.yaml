@@ -1,13 +1,11 @@
 id: react-hook-deps
-message: "React hook may be missing dependencies"
+message: "useEffect references identifiers but has an empty dependency array; check whether it needs dependencies"
 severity: warning
 language: typescript
 rule:
-  all:
-    - pattern: useEffect($CALLBACK, $DEPS)
-    - has:
-        pattern: $VAR
-        stopBy: end
-    - not:
-        inside:
-          pattern: $DEPS
+  pattern: useEffect($CALLBACK, [])
+constraints:
+  CALLBACK:
+    has:
+      kind: identifier
+      stopBy: end

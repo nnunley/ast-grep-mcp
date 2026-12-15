@@ -122,11 +122,11 @@ impl ToolService {
             ),
             tool(
                 "rule_search",
-                "Search files with an ast-grep YAML rule. Use it when one pattern cannot express the condition: matching by node kind or regex, or combining patterns with inside, has, not, any and all. The rule needs id, language and rule fields. Check a new rule with validate_rule first.",
+                "Search files with an ast-grep YAML rule. Use it when one pattern cannot express the condition: matching by node kind or regex, or combining patterns with inside, has, not, any and all. The rule needs id, language and rule fields, and runs only on files of its language that its files and ignores globs allow. Check a new rule with validate_rule first.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
-                        "rule_config": { "type": "string", "description": "YAML rule with id, language, rule (pattern, kind or regex) and optional constraints" },
+                        "rule_config": { "type": "string", "description": "YAML rule with id, language and rule, and optionally constraints, transform and files/ignores" },
                         "path_pattern": { "type": "string", "description": "A file path, a directory, or a glob relative to the project root. Omit to search every file under the project root" },
                         "max_results": { "type": "integer", "minimum": 1, "maximum": 10000, "description": "Maximum files processed per call. When more remain, the result carries a next_cursor; pass it back as cursor" },
                         "max_file_size": { "type": "integer", "minimum": 1024, "maximum": 1073741824, "description": "Skip files larger than this many bytes" },
@@ -145,7 +145,7 @@ impl ToolService {
             ),
             tool(
                 "rule_replace",
-                "Rewrite files with an ast-grep YAML rule that has a fix field. Use it when the match needs conditions a single pattern cannot express. The fix can use the single-node variables ($NAME) the rule captures, but not $$$NAME. By default it previews: nothing is written, the result links one diff resource per file and carries a preview_id. To apply exactly what you reviewed, call again with only that preview_id. Without preview_id, rule_config is required. dry_run defaults to true; with preview_id, omit it or set it to false.",
+                "Rewrite files with an ast-grep YAML rule that has a fix field. Use it when the match needs conditions a single pattern cannot express. The rule runs only on files of its language. The fix can use the variables the rule captures ($NAME and $$$NAME). By default it previews: nothing is written, the result links one diff resource per file and carries a preview_id. To apply exactly what you reviewed, call again with only that preview_id. Without preview_id, rule_config is required. dry_run defaults to true; with preview_id, omit it or set it to false.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -171,7 +171,7 @@ impl ToolService {
             ),
             tool(
                 "validate_rule",
-                "Check that an ast-grep YAML rule parses and, when test_code is given, report what it matches there. Use it before rule_search or rule_replace.",
+                "Check that an ast-grep YAML rule parses as ast-grep requires (id and language needed, unknown keys rejected) and, when test_code is given, report what it matches there. Use it before rule_search or rule_replace.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
@@ -195,18 +195,18 @@ impl ToolService {
             ),
             tool(
                 "list_rules",
-                "List saved rules with their ids, languages and descriptions.",
+                "List saved rules with their ids, languages and descriptions. A rule without severity lists as hint; a file that fails to parse is listed with its error.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {
                         "language": { "type": "string", "description": "Return only rules in this language" },
-                        "severity": { "type": "string", "description": "Return only rules of this severity (info, warning, error)" }
+                        "severity": { "type": "string", "description": "Return only rules of this severity (hint, info, warning, error)" }
                     }
                 }),
             ),
             tool(
                 "get_rule",
-                "Return the YAML of a saved rule by id, ready to pass to rule_search or rule_replace.",
+                "Return a saved rule by id as ast-grep parses it, or the raw file and an error when it fails to parse.",
                 serde_json::json!({
                     "type": "object",
                     "properties": {

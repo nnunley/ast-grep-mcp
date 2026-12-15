@@ -2,11 +2,14 @@ use crate::config::ServiceConfig;
 use crate::errors::ServiceError;
 use crate::path_validation::validate_path_pattern;
 use crate::pattern::{MatchOptions, PatternMatcher};
-use crate::rules::{RuleEvaluator, RuleSearchParam, parse_rule_config};
+use crate::rules::engine::{Rule, check_rule, runnable_collection};
+use crate::rules::{RuleEvaluator, RuleSearchParam};
 use crate::types::*;
 
+use ast_grep_config::RuleCollection;
 use ast_grep_language::SupportLang as Language;
 use globset::{Glob, GlobSetBuilder};
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use walkdir::WalkDir;
 
@@ -185,7 +188,6 @@ impl SearchService {
                 let pattern_clone = effective_glob_pattern.clone();
                 let glob_set_clone = glob_set.clone();
                 WalkDir::new(root_dir)
-                    .max_depth(10)
                     .into_iter()
                     .filter_map(|e| e.ok())
                     .filter(|e| e.file_type().is_file())
@@ -393,15 +395,13 @@ impl SearchService {
             });
         }
 
-        let rule = parse_rule_config(&param.rule_config)?;
-        let lang = Language::from_str(&rule.language)
-            .map_err(|_| ServiceError::unsupported_language(&rule.language))?;
-
+        let rules = runnable_collection(check_rule(&param.rule_config)?)?;
         let path_pattern = param.path_pattern.as_deref().unwrap_or("**/*");
         let mut file_results = Vec::new();
 
         let (file_paths, next_cursor, total_files_found) = self
-            .find_and_filter_files(
+            .rule_files(
+                &rules,
                 path_pattern,
                 param.max_file_size,
                 param.max_results,
@@ -409,17 +409,13 @@ impl SearchService {
             )
             .await?;
 
-        for (file_path, _) in file_paths {
+        for (file_path, rule) in file_paths {
             let content = match std::fs::read_to_string(&file_path) {
                 Ok(content) => content,
                 Err(_) => continue,
             };
 
-            // TODO: Check if file language matches
-
-            let matches = self
-                .rule_evaluator
-                .evaluate_rule_against_code(&rule.rule, &content, lang)?;
+            let matches = self.rule_evaluator.find_matches(rule, &content);
 
             if !matches.is_empty() {
                 file_results.push(FileMatchResult {
@@ -436,6 +432,54 @@ impl SearchService {
             next_cursor,
             total_files_found,
         })
+    }
+
+    /// One page of the files under `path_pattern` that the rule in `rules` runs on, each with
+    /// that rule. Paging and the total count are those of `find_and_filter_files`; files of
+    /// another language, or excluded by the rule's `files`/`ignores`, are dropped from the page.
+    pub(crate) async fn rule_files<'a>(
+        &self,
+        rules: &'a RuleCollection<Language>,
+        path_pattern: &str,
+        max_file_size: u64,
+        max_results: usize,
+        cursor: Option<CursorParam>,
+    ) -> Result<(Vec<(String, &'a Rule)>, Option<CursorResult>, usize), ServiceError> {
+        let (file_paths, next_cursor, total_files_found) = self
+            .find_and_filter_files(path_pattern, max_file_size, max_results, cursor)
+            .await?;
+        let mut selected = Vec::new();
+        for (file_path, _) in file_paths {
+            let relative = self.path_under_root(&file_path)?;
+            if let Some(rule) = rules.for_path(&relative).into_iter().next() {
+                selected.push((file_path, rule));
+            }
+        }
+        Ok((selected, next_cursor, total_files_found))
+    }
+
+    /// `file_path` relative to the root directory holding it, for matching a rule's
+    /// `files`/`ignores` globs.
+    fn path_under_root(&self, file_path: &str) -> Result<PathBuf, ServiceError> {
+        let path = Path::new(file_path);
+        for root in &self.config.root_directories {
+            if let Ok(relative) = path.strip_prefix(root) {
+                return Ok(relative.to_path_buf());
+            }
+        }
+        // Roots or paths may be given through symlinks or as relative paths.
+        if let Ok(canonical) = path.canonicalize() {
+            for root in &self.config.root_directories {
+                if let Ok(canonical_root) = root.canonicalize()
+                    && let Ok(relative) = canonical.strip_prefix(&canonical_root)
+                {
+                    return Ok(relative.to_path_buf());
+                }
+            }
+        }
+        Err(ServiceError::Internal(format!(
+            "{file_path} is not under a root directory"
+        )))
     }
 
     /// Checks that `file_path` lies under a root directory and returns it as an

@@ -1,135 +1,37 @@
-use super::ast::Rule;
-use super::types::{RuleConfig, RuleTestResult, RuleValidateParam, RuleValidateResult};
+use super::engine::{RuleEvaluator, check_rule};
+use super::types::{RuleTestResult, RuleValidateParam, RuleValidateResult};
 use crate::errors::ServiceError;
-// Removed unused import
-use ast_grep_language::SupportLang as Language;
-use serde::{Deserialize, Serialize};
-use std::str::FromStr;
 
-/// Rule configuration that supports direct parsing into Rule enum
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RuleConfigEnum {
-    pub id: String,
-    pub message: Option<String>,
-    pub language: String,
-    pub severity: Option<String>,
-    pub rule: Rule,
-    pub fix: Option<String>,
+/// The errors ast-grep reports for a rule: empty when it parses.
+pub fn validate_rule_config(content: &str) -> Vec<String> {
+    match check_rule(content) {
+        Ok(_) => vec![],
+        Err(error) => vec![error.to_string()],
+    }
 }
 
-/// Parse rule configuration with enum-based Rule AST
-pub fn parse_rule_config_enum(content: &str) -> Result<RuleConfigEnum, ServiceError> {
-    // Try parsing as YAML first
-    if let Ok(rule) = serde_yaml::from_str::<RuleConfigEnum>(content) {
-        return Ok(rule);
-    }
-
-    // Fall back to JSON
-    if let Ok(rule) = serde_json::from_str::<RuleConfigEnum>(content) {
-        return Ok(rule);
-    }
-
-    Err(ServiceError::ParserError(
-        "The rule must be valid YAML or JSON".to_string(),
-    ))
-}
-
-pub fn parse_rule_config(content: &str) -> Result<RuleConfig, ServiceError> {
-    // Try parsing as YAML first
-    if let Ok(rule) = serde_yaml::from_str::<RuleConfig>(content) {
-        return Ok(rule);
-    }
-
-    // Fall back to JSON
-    if let Ok(rule) = serde_json::from_str::<RuleConfig>(content) {
-        return Ok(rule);
-    }
-
-    Err(ServiceError::ParserError(
-        "The rule must be valid YAML or JSON".to_string(),
-    ))
-}
-
-pub fn validate_rule_config(content: &str) -> Result<Vec<String>, ServiceError> {
-    let mut errors = Vec::new();
-
-    // Try to parse the rule config
-    match parse_rule_config(content) {
-        Ok(rule) => {
-            // Validate language
-            if Language::from_str(&rule.language).is_err() {
-                let lang = &rule.language;
-                errors.push(format!(
-                    "Unsupported language `{lang}`. Call list_languages for the accepted names."
-                ));
-            }
-
-            // Validate rule structure
-            if !has_valid_rule_condition(&rule.rule) {
-                errors.push(
-                    "A rule needs at least one valid condition (pattern, kind, regex, inside, has, not, any or all)"
-                        .to_string(),
-                );
-            }
-
-            // Validate severity if present
-            if let Some(ref severity) = rule.severity
-                && !matches!(severity.as_str(), "error" | "warning" | "info")
-            {
-                errors.push(format!(
-                    "Invalid severity '{severity}'. Use 'error', 'warning' or 'info'"
-                ));
-            }
-        }
-        Err(e) => {
-            errors.push(format!("Could not parse the rule: {e}"));
-        }
-    }
-
-    Ok(errors)
-}
-
+/// Check a rule as ast-grep does and, given `test_code`, run the whole rule on it.
 pub async fn validate_rule(param: RuleValidateParam) -> Result<RuleValidateResult, ServiceError> {
-    let errors = validate_rule_config(&param.rule_config)?;
-    let valid = errors.is_empty();
-
-    let test_results = if valid && param.test_code.is_some() {
-        // If rule is valid and test code is provided, test it
-        match parse_rule_config(&param.rule_config) {
-            Ok(rule) => {
-                let _lang = Language::from_str(&rule.language)
-                    .map_err(|_| ServiceError::ParserError("Invalid language".to_string()))?;
-
-                // This would need the evaluation engine to work properly
-                // For now, return a mock result
-                Some(RuleTestResult {
-                    matches_found: 0,
-                    sample_matches: vec![],
-                })
-            }
-            Err(_) => None,
+    let rule = match check_rule(&param.rule_config) {
+        Ok(rule) => rule,
+        Err(error) => {
+            return Ok(RuleValidateResult {
+                valid: false,
+                errors: vec![error.to_string()],
+                test_results: None,
+            });
         }
-    } else {
-        None
     };
-
+    let test_results = param.test_code.as_deref().map(|code| {
+        let matches = RuleEvaluator::new().find_matches(&rule, code);
+        RuleTestResult {
+            matches_found: matches.len(),
+            sample_matches: matches.into_iter().take(5).map(|m| m.text).collect(),
+        }
+    });
     Ok(RuleValidateResult {
-        valid,
-        errors,
+        valid: true,
+        errors: vec![],
         test_results,
     })
-}
-
-fn has_valid_rule_condition(rule: &super::types::RuleObject) -> bool {
-    rule.pattern.is_some()
-        || rule.kind.is_some()
-        || rule.regex.is_some()
-        || rule.inside.is_some()
-        || rule.has.is_some()
-        || rule.follows.is_some()
-        || rule.precedes.is_some()
-        || rule.all.as_ref().is_some_and(|v| !v.is_empty())
-        || rule.any.as_ref().is_some_and(|v| !v.is_empty())
-        || rule.not.is_some()
-        || rule.matches.is_some()
 }

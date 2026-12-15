@@ -65,7 +65,7 @@ If any file changed since the preview, nothing is written. A preview expires aft
 id: unique-rule-identifier
 language: javascript
 message: "What the rule found"
-severity: warning  # info, warning, or error
+severity: warning  # hint (the default), info, warning, error, or off
 rule:
   pattern: "console.log($ARG)"
 fix: "console.debug($ARG)"  # optional; required by rule_replace
@@ -99,25 +99,41 @@ rule:
 
 ### Relational rule
 
-Put `inside`, `has`, `follows`, and `precedes` in an `all` list beside the rule they qualify:
+`inside`, `has`, `follows`, and `precedes` can sit beside `pattern`. `has` and `inside` look only at the direct child or parent unless you add `stopBy: end`:
 
 ```yaml
 id: log-in-function
 language: javascript
 rule:
-  all:
-    - pattern: "console.log($ARG)"
-    - inside:
-        kind: function_declaration
+  pattern: "console.log($ARG)"
+  inside:
+    kind: function_declaration
+    stopBy: end
+```
+
+### Constraints
+
+`constraints` limit what a metavariable may match. This rule finds only `console.log` calls whose argument is a string:
+
+```yaml
+id: log-string
+language: javascript
+rule:
+  pattern: "console.log($ARG)"
+constraints:
+  ARG:
+    kind: string
 ```
 
 ## Supported rule features
 
-- Rule fields: `pattern`, `kind`, `regex`, `not`, `any`, `all`, `inside`, `has`, `follows`, `precedes`.
+- Rule fields: `pattern`, `kind`, `regex`, `not`, `any`, `all`, `inside`, `has`, `follows`, `precedes`, plus `constraints` and `transform`.
 - Rule files in YAML or JSON.
-- Variables: `$NAME` matches one node. A `fix` may use `$NAME` but not `$$$NAME`; use `file_replace` for those.
+- Variables: `$NAME` matches one node; a `fix` may use `$NAME` and `$$$NAME`.
 - A `fix` replaces the whole matched node. A statement pattern ending in `;` needs a `fix` ending in `;`.
-- Not supported: the `constraints` field.
+- A rule runs only on files of its `language`, and honours its `files` and `ignores` globs.
+- Rules are checked strictly with ast-grep's error messages: `id` and `language` are required and unknown keys are rejected.
+- `severity: off` makes `rule_search` and `rule_replace` return an error.
 
 ## Pattern syntax
 

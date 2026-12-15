@@ -89,7 +89,7 @@ Then apply the fix:
 **Parameters:**
 ```json
 {
-  "rule_config": "[YAML content from get_rule response]",
+  "rule_config": "<JSON from the get_rule response>",
   "path_pattern": "src/**/*.ts",
   "dry_run": true
 }

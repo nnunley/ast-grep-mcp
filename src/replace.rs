@@ -2,11 +2,11 @@ use crate::config::ServiceConfig;
 use crate::errors::ServiceError;
 use crate::pattern::{MatchOptions, PatternMatcher};
 use crate::preview::{PAGE_BYTE_BUDGET, PreviewFile, PreviewStore, content_hash, expired_message};
-use crate::rules::{RuleEvaluator, RuleReplaceParam, RuleSearchParam, parse_rule_config};
+use crate::rules::engine::{Rewrite, check_rule, runnable_collection};
+use crate::rules::{RuleEvaluator, RuleReplaceParam};
 use crate::search::SearchService;
 use crate::types::*;
 use ast_grep_language::SupportLang as Language;
-use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -15,7 +15,6 @@ pub struct ReplaceService {
     #[allow(dead_code)]
     config: ServiceConfig,
     pattern_matcher: PatternMatcher,
-    #[allow(dead_code)]
     rule_evaluator: RuleEvaluator,
     search_service: SearchService,
     previews: Arc<PreviewStore>,
@@ -50,19 +49,6 @@ impl PreviewPage {
         self.files.push(file);
         true
     }
-}
-
-/// Substitute `$NAME` variables in a rule `fix` template; unknown names stay as written.
-fn render_fix(template: &str, vars: &HashMap<String, String>) -> String {
-    static VARIABLE: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"\$([A-Z_][A-Z0-9_]*)").unwrap());
-    VARIABLE
-        .replace_all(template, |caps: &regex::Captures| {
-            vars.get(&caps[1])
-                .cloned()
-                .unwrap_or_else(|| caps[0].to_string())
-        })
-        .into_owned()
 }
 
 impl ReplaceService {
@@ -402,33 +388,25 @@ impl ReplaceService {
             });
         }
 
-        let rule = parse_rule_config(&param.rule_config)?;
-
-        if rule.fix.is_none() {
+        let rule = check_rule(&param.rule_config)?;
+        if rule.fixer.is_empty() {
             return Err(ServiceError::ParserError(
-                "A rule passed to rule_replace must have a 'fix' field".to_string(),
+                "rule_replace needs a rule with a fix".to_string(),
             ));
         }
+        let rules = runnable_collection(rule)?;
+        let path_pattern = param.path_pattern.as_deref().unwrap_or("**/*");
 
-        let fix_template = rule.fix.unwrap();
-        let lang = Language::from_str(&rule.language)
-            .map_err(|_| ServiceError::unsupported_language(&rule.language))?;
-
-        // Use path pattern or default to all files
-        let path_pattern = param.path_pattern.unwrap_or_else(|| "**/*".to_string());
-
-        // Use rule_search to find files that match the rule
-        let rule_search_param = RuleSearchParam {
-            rule_config: param.rule_config.clone(),
-            path_pattern: Some(path_pattern),
-            max_results: param.max_results,
-            max_file_size: param.max_file_size,
-            cursor: param.cursor.clone(),
-        };
-
-        let search_result = self.search_service.rule_search(rule_search_param).await?;
-        let mut next_cursor = search_result.next_cursor;
-        let total_files_found = search_result.total_files_found;
+        let (file_paths, mut next_cursor, total_files_found) = self
+            .search_service
+            .rule_files(
+                &rules,
+                path_pattern,
+                param.max_file_size,
+                param.max_results,
+                param.cursor.clone(),
+            )
+            .await?;
 
         // A plain write holds the lock from read to write, so it cannot interleave with an apply.
         let _guard = if param.dry_run {
@@ -445,24 +423,20 @@ impl ReplaceService {
         let mut stopped_at_size_limit = false;
         let mut last_examined: Option<String> = None;
 
-        for file_match_result in search_result.matches {
-            let file_path = file_match_result.file_path;
+        for (file_path, rule) in file_paths {
             let original_content = match tokio::fs::read_to_string(&file_path).await {
                 Ok(content) => content,
                 Err(_) => continue,
             };
 
-            // Use the matches already found by rule_search
-            let matches = file_match_result.matches;
-
-            if matches.is_empty() {
+            let Some(Rewrite {
+                new_code: new_content,
+                changes,
+            }) = self.rule_evaluator.rewrite(rule, &original_content)?
+            else {
+                last_examined = Some(file_path);
                 continue;
-            }
-
-            // Use ast-grep's built-in replacement logic
-            let new_content =
-                self.apply_rule_replacement(&original_content, &matches, &fix_template, lang)?;
-
+            };
             if new_content == original_content {
                 last_examined = Some(file_path);
                 continue;
@@ -477,7 +451,7 @@ impl ReplaceService {
                     original: original_content,
                     original_hash: file_hash.clone(),
                     new_content,
-                    changes: matches.len(),
+                    changes: changes.len(),
                 };
                 if !page.add(file) {
                     stopped_at_size_limit = true;
@@ -497,17 +471,6 @@ impl ReplaceService {
             }
 
             files_with_changes += 1;
-            let changes: Vec<ChangeResult> = matches
-                .iter()
-                .map(|m| ChangeResult {
-                    start_line: m.start_line,
-                    end_line: m.end_line,
-                    start_col: m.start_col,
-                    end_col: m.end_col,
-                    old_text: m.text.clone(),
-                    new_text: render_fix(&fix_template, &m.vars),
-                })
-                .collect();
             total_changes += changes.len();
 
             // Determine which results to include based on summary_only
@@ -524,8 +487,8 @@ impl ReplaceService {
                 file_results.push(FileDiffResult {
                     file_path: file_path.clone(),
                     file_size_bytes: file_size,
+                    total_changes: changes.len(),
                     changes,
-                    total_changes: matches.len(),
                     file_hash,
                 });
             }
@@ -546,54 +509,5 @@ impl ReplaceService {
             skipped_files: page.skipped,
             stopped_at_size_limit,
         })
-    }
-
-    /// Apply a rule's `fix` template to every match, substituting captured variables.
-    fn apply_rule_replacement(
-        &self,
-        content: &str,
-        matches: &[MatchResult],
-        fix_template: &str,
-        _lang: Language,
-    ) -> Result<String, ServiceError> {
-        if fix_template.contains("$$$") {
-            return Err(ServiceError::ParserError(
-                "A rule `fix` cannot use multi-node variables ($$$NAME) yet. Capture the part \
-                 to keep in single-node variables, or use file_replace, which supports $$$NAME."
-                    .to_string(),
-            ));
-        }
-
-        // Byte offset of the start of each line, to turn line/column into an offset.
-        let line_starts: Vec<usize> = std::iter::once(0)
-            .chain(content.match_indices('\n').map(|(i, _)| i + 1))
-            .collect();
-        let offset = |line: usize, col: usize| -> Option<usize> {
-            let start = *line_starts.get(line)?;
-            let rest = &content[start..];
-            Some(start + rest.char_indices().nth(col).map_or(rest.len(), |(i, _)| i))
-        };
-
-        let mut edits: Vec<(usize, usize, String)> = matches
-            .iter()
-            .filter_map(|m| {
-                let start = offset(m.start_line, m.start_col)?;
-                let end = offset(m.end_line, m.end_col)?;
-                Some((start, end, render_fix(fix_template, &m.vars)))
-            })
-            .collect();
-        edits.sort_by_key(|(start, _, _)| *start);
-
-        // Apply from the end so earlier offsets stay valid; skip a match nested in another.
-        let mut result = content.to_string();
-        let mut next_start = usize::MAX;
-        for (start, end, replacement) in edits.into_iter().rev() {
-            if end > next_start || start > end {
-                continue;
-            }
-            result.replace_range(start..end, &replacement);
-            next_start = start;
-        }
-        Ok(result)
     }
 }
