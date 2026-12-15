@@ -18,10 +18,6 @@ These make the server do something other than what it says.
   does. A default `**/*` search fills its pages with `.git` and `target` files,
   and a write over `**/*` can touch vendored code. Walk with the `ignore`
   crate's `WalkBuilder`.
-- **Rule ids go into file paths unchecked.** `create`, `get` and `delete` in
-  `src/rules/storage.rs` join the id onto the rules directory, so an id like
-  `../escape` reads or writes outside it. Reject ids that contain a path
-  separator or `..`.
 - **Paging counts include files the rule never runs on.** "Searched N files"
   and `total_files_found` count files in other languages and files excluded by
   the rule's `files` and `ignores`. Count only the files the rule runs on.
@@ -88,6 +84,12 @@ From the rule engine move onto `ast-grep-config` (December 2026):
   depth 10.
 - **`rule_replace` change counts**: they equal the edits written; nested
   matches that are not written no longer count.
+
+Security:
+
+- **Rule ids in file paths**: `create_rule`, `get_rule` and `delete_rule`
+  reject an id that is not a single file name (a path separator, `.`, `..` or
+  an absolute path), so an id can no longer reach outside the rules directory.
 
 Not planned: pattern performance profiling and progress reporting for batch
 operations. Nothing so far shows agents need them.

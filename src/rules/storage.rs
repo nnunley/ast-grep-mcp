@@ -7,7 +7,7 @@ use crate::errors::ServiceError;
 use ast_grep_config::SerializableRuleConfig;
 use ast_grep_language::SupportLang;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone)]
 pub struct RuleStorage {
@@ -43,7 +43,7 @@ impl RuleStorage {
         // Ensure rules directory exists
         fs::create_dir_all(primary_dir)?;
 
-        let file_path = primary_dir.join(format!("{}.yaml", rule.id));
+        let file_path = rule_file_path(primary_dir, &rule.id)?;
 
         // Check if file already exists
         let is_update = file_path.exists();
@@ -163,7 +163,7 @@ impl RuleStorage {
     pub async fn get_rule(&self, param: GetRuleParam) -> Result<GetRuleResult, ServiceError> {
         // Search for the rule in all directories
         for directory in &self.rule_directories {
-            let file_path = directory.join(format!("{}.yaml", param.rule_id));
+            let file_path = rule_file_path(directory, &param.rule_id)?;
 
             if file_path.exists() {
                 let content = fs::read_to_string(&file_path)?;
@@ -205,7 +205,7 @@ impl RuleStorage {
     ) -> Result<DeleteRuleResult, ServiceError> {
         // Search for the rule in all directories
         for directory in &self.rule_directories {
-            let file_path = directory.join(format!("{}.yaml", param.rule_id));
+            let file_path = rule_file_path(directory, &param.rule_id)?;
 
             if file_path.exists() {
                 fs::remove_file(&file_path)?;
@@ -232,6 +232,24 @@ impl RuleStorage {
 
 /// A serde-renamed enum's string form, e.g. `warning` for a severity, `javascript` for a
 /// language; what the YAML spells and what the list filters compare against.
+/// The file a rule id is stored in: `<directory>/<id>.yaml`.
+///
+/// The id must be a single file name. Path separators, `.`, `..` and absolute
+/// paths are rejected, so an id can never reach outside the rules directory.
+fn rule_file_path(directory: &Path, id: &str) -> Result<PathBuf, ServiceError> {
+    let mut components = Path::new(id).components();
+    let single_name = matches!(
+        (components.next(), components.next()),
+        (Some(Component::Normal(_)), None)
+    );
+    if !single_name || id.contains(['/', '\\']) {
+        return Err(ServiceError::ParserError(format!(
+            "Rule id '{id}' can't be used as a file name. Use an id without path separators, and not '.' or '..'."
+        )));
+    }
+    Ok(directory.join(format!("{id}.yaml")))
+}
+
 fn enum_name<T: serde::Serialize>(value: &T) -> String {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(name)) => name,
